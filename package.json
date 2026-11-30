@@ -1,0 +1,34 @@
+{
+  "name": "dental-ops-console",
+  "private": true,
+  "version": "0.1.0",
+  "description": "口腔门店统一管理后台（前端渲染层，可跑 Electron 桌面端与 Web）",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "desktop:dev": "electron . --dev",
+    "desktop": "pnpm build && electron .",
+    "verify:ui": "pnpm build && node scripts/verify-ui.mjs",
+    "verify:desktop": "pnpm build && node scripts/verify-desktop.mjs",
+    "verify:design": "node scripts/compare-prototypes.mjs",
+    "verify": "pnpm verify:ui && pnpm verify:desktop"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "puppeteer-core": "^25.19.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

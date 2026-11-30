@@ -1,0 +1,312 @@
+import { useState } from 'react'
+import { Tabs } from '../components/Tabs'
+import { formatPrice, maxPriceGap, PRICE_STORES, PRICE_STORE_NOS, PRODUCTS } from '../data/mock'
+import { useApp } from '../store/AppStore'
+
+type TabKey = 'list' | 'matrix'
+
+const STOCK_LOW = 10
+
+/** 库存预警的拆分说明（门店维度，演示数据） */
+const STOCK_BREAKDOWN: Record<string, string> = {
+  p3: '罗湖 4 份 · 福田 3 份 · 南山 2 份',
+  p6: '南山 4 份 · 宝安 2 份 · 其余门店未上架',
+}
+
+export function ProductsPage() {
+  const { priceRows, alignPrices, showToast } = useApp()
+  const [tab, setTab] = useState<TabKey>('list')
+
+  const onSale = PRODUCTS.filter((item) => item.status === 'on').length
+  // 库存预警按剩余份数升序：越少越靠前，方便先处理
+  const lowStock = PRODUCTS.filter((item) => item.status === 'low').sort(
+    (a, b) => (a.stock ?? Number.MAX_SAFE_INTEGER) - (b.stock ?? Number.MAX_SAFE_INTEGER),
+  )
+  const coverageTotal = PRODUCTS.reduce((sum, item) => sum + item.coverage, 0)
+  const diffs = priceRows.reduce(
+    (n, row) => n + row.stores.filter((price) => price !== null && price !== row.basePrice).length,
+    0,
+  )
+  const gap = maxPriceGap(priceRows)
+
+  return (
+    <>
+      <div className="ms-top">
+        <div>
+          <h1 className="ms-title">团购商品</h1>
+          <p className="ms-sub">
+            {PRODUCTS.length} 个套餐 · 覆盖 {coverageTotal} 处门店 · {lowStock.length} 个库存预警
+          </p>
+        </div>
+        <div className="ms-top__actions">
+          <button
+            type="button"
+            className="ts-btn ts-btn--secondary"
+            onClick={() => showToast('无损同步：以本地配置为准，不会覆盖美团侧已售库存')}
+          >
+            <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+              <path d="M20 4v7h-7" />
+            </svg>
+            <span>无损同步</span>
+          </button>
+          <button
+            type="button"
+            className="ts-btn ts-btn--primary"
+            onClick={() => showToast('演示环境：新建套餐需先在美团商家后台发布')}
+          >
+            <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>新建套餐</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="ms-body">
+        <section className="ms-stats" aria-label="商品概览">
+          <div className="ms-stat">
+            <span className="ms-stat__value">{PRODUCTS.length}</span>
+            <span className="ms-stat__label">个套餐</span>
+          </div>
+          <div className="ms-stat">
+            <span className="ms-stat__value">{onSale}</span>
+            <span className="ms-stat__label">在售</span>
+          </div>
+          <div className="ms-stat">
+            <span className="ms-stat__value">{lowStock.length}</span>
+            <span className="ms-stat__label">库存预警</span>
+          </div>
+          <div className="ms-stat">
+            <span className="ms-stat__value">{coverageTotal}</span>
+            <span className="ms-stat__label">门店覆盖</span>
+          </div>
+        </section>
+
+        <div className="ts-i-tabs ms-tabs">
+          <Tabs<TabKey>
+            value={tab}
+            onChange={setTab}
+            ariaLabel="商品视图"
+            tabs={[
+              { value: 'list', label: '套餐列表' },
+              { value: 'matrix', label: '门店价格矩阵' },
+            ]}
+          />
+
+          {tab === 'list' ? (
+            <section className="ts-i-tabs__panel" role="tabpanel">
+              <div className="ms-split" style={{ gridTemplateColumns: 'minmax(0,1fr)', gap: 'var(--ts-space-4)' }}>
+                <section className="ms-card">
+                  <div className="ms-card__head">
+                    <div>
+                      <h2 className="ms-card__title">在售套餐</h2>
+                      <p className="ms-card__meta">近 30 天 · 按售出排序</p>
+                    </div>
+                    <span className="ts-badge">库存为门店可核销余量</span>
+                  </div>
+                  <div className="ms-card__body ms-scroll" style={{ paddingLeft: '0', paddingRight: '0', paddingBottom: '0' }}>
+                    <table className="ms-table">
+                      <caption className="ms-sr">
+                        {PRODUCTS.length} 个团购套餐的售价、销量、库存与门店覆盖
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">套餐</th>
+                          <th scope="col" className="r">售价</th>
+                          <th scope="col" className="r">近 30 天售出</th>
+                          <th scope="col" className="r">库存</th>
+                          <th scope="col">门店覆盖</th>
+                          <th scope="col">状态</th>
+                          <th scope="col" className="r">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {PRODUCTS.map((product) => (
+                          <tr key={product.id}>
+                            <td>
+                              <span className="ms-prod">
+                                <span className="ms-prod__name">{product.name}</span>
+                                <span className="ms-prod__meta">{product.meta}</span>
+                              </span>
+                            </td>
+                            <td className="r ms-price">{formatPrice(product.price)}</td>
+                            <td className="r ms-num">{product.sold}</td>
+                            <td className="r ms-num">
+                              {product.stock === null ? '不限' : product.stock}
+                            </td>
+                            <td>
+                              <span className="ms-cover">
+                                {Array.from({ length: 5 }, (_, index) => (
+                                  <i key={index} className={index < product.coverage ? undefined : 'is-off'} />
+                                ))}
+                                <span className="ms-cover__num">{product.coverage}/5</span>
+                              </span>
+                            </td>
+                            <td>
+                              {product.status === 'low' ? (
+                                <span className="ts-badge ts-badge--warning">库存预警</span>
+                              ) : (
+                                <span className="ts-badge ts-badge--success">在售</span>
+                              )}
+                            </td>
+                            <td className="r">
+                              <button
+                                type="button"
+                                className="ts-btn ts-btn--sm ts-btn--ghost"
+                                onClick={() => showToast(`编辑「${product.name}」（演示环境不提交美团）`)}
+                              >
+                                编辑
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <div className="ms-split ms-split--two">
+                  <section className="ms-card">
+                    <div className="ms-card__head">
+                      <div>
+                        <h2 className="ms-card__title">库存预警</h2>
+                        <p className="ms-card__meta">低于 {STOCK_LOW} 份自动提醒</p>
+                      </div>
+                    </div>
+                    <div className="ms-card__body">
+                      <div className="ms-warn-list">
+                        {lowStock.map((product) => (
+                          <div className="ms-warn-item" key={product.id}>
+                            <div className="ms-warn-item__main">
+                              <span className="ms-warn-item__name">{product.name}</span>
+                              <span className="ms-warn-item__meta">
+                                {STOCK_BREAKDOWN[product.id] ?? '按门店统计'}
+                              </span>
+                            </div>
+                            <span className="ms-warn-item__num">剩 {product.stock} 份</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="ms-card">
+                    <div className="ms-card__head">
+                      <div>
+                        <h2 className="ms-card__title">上架建议</h2>
+                        <p className="ms-card__meta">按门店近 30 天核销</p>
+                      </div>
+                    </div>
+                    <div className="ms-card__body">
+                      <div className="ms-warn-list">
+                        <div className="ms-warn-item">
+                          <div className="ms-warn-item__main">
+                            <span className="ms-warn-item__name">儿童全口涂氟</span>
+                            <span className="ms-warn-item__meta">
+                              龙华壹城店未上架，同商圈月均核销 92 单
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--sm ts-btn--secondary"
+                            onClick={() => showToast('演示环境：上架需门店账号在美团商家后台确认')}
+                          >
+                            上架
+                          </button>
+                        </div>
+                        <div className="ms-warn-item">
+                          <div className="ms-warn-item__main">
+                            <span className="ms-warn-item__name">韩国进口种植牙（1 颗）</span>
+                            <span className="ms-warn-item__meta">
+                              福田、罗湖未上架，需先确认种植医生排班
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--sm ts-btn--secondary"
+                            onClick={() => showToast('福田、罗湖暂无种植医生排班可用')}
+                          >
+                            查看
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="ts-i-tabs__panel" role="tabpanel">
+              <section className="ms-card">
+                <div className="ms-align">
+                  <span>
+                    <strong>{diffs} 处</strong> 价格与南山旗舰店不一致，最高相差{' '}
+                    <strong>{formatPrice(gap)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="ts-btn ts-btn--sm ts-btn--primary"
+                    onClick={alignPrices}
+                    disabled={diffs === 0}
+                  >
+                    以基准店对齐
+                  </button>
+                </div>
+                <div className="ms-card__body ms-scroll" style={{ padding: '0 0 var(--ts-space-4)' }}>
+                  <table className="ms-matrix">
+                    <caption className="ms-sr">
+                      {priceRows.length} 个套餐在 5 家门店的在售价格，标记与南山旗舰店基准价的差异
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">套餐 / 基准价</th>
+                        {PRICE_STORES.map((store, index) => (
+                          <th scope="col" className={index === 0 ? 'is-base' : undefined} key={store}>
+                            {store}
+                            <span>{index === 0 ? '基准' : PRICE_STORE_NOS[index]}</span>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {priceRows.map((row) => (
+                        <tr key={row.id}>
+                          <td>
+                            <span className="ms-prod">
+                              <span className="ms-prod__name">{row.name}</span>
+                              <span className="ms-prod__meta">基准 {formatPrice(row.basePrice)}</span>
+                            </span>
+                          </td>
+                          {row.stores.map((price, index) => (
+                            <td key={`${row.id}-${PRICE_STORES[index]}`}>
+                              {price === null ? (
+                                <span className="ms-price ms-price--off">未上架</span>
+                              ) : price === row.basePrice ? (
+                                <span className="ms-price">{formatPrice(price)}</span>
+                              ) : (
+                                <span className="ms-price ms-price--diff">{formatPrice(price)}</span>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="ms-note" style={{ padding: '0 var(--ts-space-5)' }}>
+                    橙色为与基准店不一致的价格。对齐只改团购页售价，不改门店线下价目表。
+                  </p>
+                </div>
+              </section>
+            </section>
+          )}
+        </div>
+
+        <p className="ms-foot">
+          <span>美团团购价格按门店独立维护，改价需门店账号二次确认；演示界面不会提交改价。</span>
+          <span>示例数据</span>
+        </p>
+      </div>
+    </>
+  )
+}

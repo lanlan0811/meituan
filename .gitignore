@@ -65,3 +65,6 @@ official-website/
 .output/
 .vercel/
 .turbo/
+
+# 验收截图
+artifacts/
