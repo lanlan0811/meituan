@@ -4,9 +4,11 @@ import { ApiError } from './api-error'
 import type { ServerConfig } from './config'
 import { nowIso } from './config'
 import type { Db } from './db'
+import type { AuthProvider } from './auth/provider'
 import type { SessionStore } from './auth/session'
 import type { Snapshots } from './snapshots'
 import { seedMockSnapshots } from './seed'
+import { getCollector } from './collectors/registry'
 
 export const SYNC_MODULES = ['stores', 'overview', 'trend', 'schedule', 'reviews', 'products', 'prices'] as const
 export type SyncModule = (typeof SYNC_MODULES)[number]
@@ -16,6 +18,7 @@ interface SyncDeps {
   db: Db
   snapshots: Snapshots
   session: SessionStore
+  provider: AuthProvider
 }
 
 /** 采集编排：v1 只有 mock 数据源会真正产出数据；经营宝采集器在 M0 之后补 */
@@ -109,13 +112,70 @@ export class SyncService {
       return modules.map((module) => ({ module, status: 'done' as const, rawCount: 0 }))
     }
 
-    // merchant-web：采集器还没接入（M0 之后补），这里明确失败而不是静默造数据
-    void runId
-    return modules.map((module) => ({
-      module,
-      status: 'failed' as const,
-      rawCount: 0,
-      error: `${module}：经营宝采集器尚未接入（M0 联调后补齐）`,
-    }))
+    if (!this.deps.session.isActive()) {
+      throw new ApiError('NEEDS_REAUTH', '经营宝未登录或会话失效，无法采集')
+    }
+
+    const page = await this.deps.provider.page?.()
+    if (!page) {
+      return modules.map((module) => ({
+        module,
+        status: 'failed' as const,
+        rawCount: 0,
+        error: `${module}：浏览器上下文不可用（真实通道未启动）`,
+      }))
+    }
+
+    const results: SyncModuleResult[] = []
+    for (const module of modules) {
+      const collector = getCollector(module)
+      if (!collector || !collector.implemented) {
+        results.push({
+          module,
+          status: 'failed',
+          rawCount: 0,
+          error: `${module}：采集器未实现（先 pnpm probe:merchant 抓一次真实接口，见 docs/merchant-map.md）`,
+        })
+        continue
+      }
+
+      try {
+        const output = await collector.collect({ page, module, now: new Date() })
+        for (const snapshot of output.snapshots) {
+          this.deps.snapshots.put(
+            snapshot.key,
+            snapshot.value as never,
+            output.raw[0]?.collectedAt ?? new Date().toISOString(),
+          )
+        }
+
+        for (const raw of output.raw) {
+          const previousHash = this.deps.db.latestSchemaHash(module)
+          this.deps.db.insertRawPayload({
+            id: randomUUID(),
+            syncRunId: runId,
+            module,
+            url: raw.url,
+            collectedAt: raw.collectedAt,
+            body: raw.body,
+            sha256: raw.sha256,
+            schemaHash: raw.schemaHash,
+          })
+          if (previousHash && previousHash !== raw.schemaHash) {
+            output.warnings.push(`${module}：接口结构可能改版（schemaHash ${previousHash.slice(0, 8)} → ${raw.schemaHash.slice(0, 8)}）`)
+          }
+        }
+
+        results.push({ module, status: 'done', rawCount: output.raw.length })
+      } catch (error) {
+        results.push({
+          module,
+          status: 'failed',
+          rawCount: 0,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return results
   }
 }

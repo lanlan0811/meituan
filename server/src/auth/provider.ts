@@ -1,3 +1,4 @@
+import type { Page } from 'playwright-core'
 import type {
   ChallengeSubmitResult,
   PasswordLoginResult,
@@ -18,6 +19,8 @@ export interface AuthProvider {
   submitChallenge(challengeId: string, code: string): Promise<ChallengeSubmitResult>
   keepAlive(): Promise<KeepAliveResult>
   logout(): Promise<void>
+  /** 仅真实通道：返回已登录的页面，采集器复用同一个浏览器上下文 */
+  page?(): Promise<Page>
   /** 仅 mock 数据源：模拟一次扫码成功，给自动化测试和本地演示用 */
   confirmQr?(challengeId: string): Promise<void>
 }

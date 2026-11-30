@@ -14,11 +14,16 @@
 
 ## 2. M0 执行步骤（需要你配合登录一次）
 
-1. `$env:MERCHANT_HEADFUL=1; pnpm api`（有头模式，能看到真实浏览器窗口）。
-2. 在打开的窗口里登录经营宝（扫码或账号密码），**这一步只做一次**，用于记录接口。
-3. 我按下面清单逐页操作并记录：URL、请求方法、关键查询参数、响应 JSON 的字段结构、分页方式。
-4. 同时在 `server/src/merchant/selectors.json` 里校准登录页选择器（二维码、账号/密码框、验证码、登录按钮、登录成功标志）。
-5. 产出：本文件第 4 节的真实填写 + 每个模块的脱敏样例 JSON（放 `server/src/fixtures/`）。
+1. `pnpm probe:merchant`：会打开一个**有头** Chromium（能看到真实浏览器窗口），自动记录所有经营宝/美团的 JSON 响应。
+2. 在窗口里登录经营宝（扫码或账号密码），**这一步只做一次**。
+3. 依次打开：交易分析、评价管理、商品管理、预约管理、门店管理（有哪个点哪个），每个页面切一次「今日 / 近 7 天 / 近 30 天」。
+4. 回到终端按 `Ctrl+C`，结果写到 `docs/probe/merchant-<时间戳>.json`：
+   - 每个响应的 URL、方法、状态码
+   - 响应结构摘要（嵌套键名 + 类型，不含具体值）
+   - `schemaHash`（后续用来检测接口改版）
+   - 截断后的样例（token / sig 类字段已脱敏）
+5. 我根据这份文件补 `server/src/collectors/*`，并在 `selectors.json` 里校准登录页选择器。
+6. 产出：本文件第 4 节的真实填写 + 每个模块的脱敏样例 JSON（放 `server/src/fixtures/`）。
 
 ## 3. 采集模块清单（按页面）
 
@@ -76,5 +81,37 @@
 - 登录编排：`server/src/auth/merchant.ts`（真实通道）、`server/src/auth/mock.ts`（演示通道）
 - 浏览器管理：`server/src/merchant/browser.ts`
 - 选择器：`server/src/merchant/selectors.json`
-- 采集器（待补）：`server/src/collectors/`
+- 探测工具：`server/src/merchant/probe.ts`（`pnpm probe:merchant`）
+- 采集器注册表：`server/src/collectors/registry.ts`（M0 前全部 `implemented: false`，同步时明确报错）
+- 采集工具：`server/src/collectors/capture.ts`（等指定 URL 的 JSON 响应）、`schema.ts`（结构指纹）
 - 同步编排：`server/src/sync.ts`
+- 待补采集器：`server/src/collectors/<module>.ts`
+
+## 7. 写一个采集器的骨架（M0 后照这个补）
+
+```ts
+export const storesCollector: Collector = {
+  module: 'stores',
+  pagePath: '/app/merchant-platform/store',
+  description: '门店列表',
+  implemented: true,
+  async collect({ page }) {
+    const raw = await captureJson(page, 'stores', {
+      urlPattern: /store\/list/,          // ← 用 probe 结果填
+      action: () => page.goto('...'),      // ← 触发请求
+    })
+    const body = JSON.parse(raw.body) as StoreListResponse
+    return {
+      snapshots: [{ key: 'stores', value: mapStores(body) }],
+      raw: [raw],
+      warnings: [],
+    }
+  },
+}
+```
+
+约定：
+
+- 只写 `snapshots` 里已定义好的 key（见 `server/src/snapshots.ts`），前端 DTO 不用改；
+- 每个采集器必须返回 `raw`，`sync.ts` 会落 `raw_payload` 并做 `schemaHash` 改版检测；
+- 解析失败就抛错，`sync.ts` 会标记该模块失败并保留上次快照，不要返回空数组冒充成功。

@@ -65,11 +65,29 @@ export class MerchantAuthProvider implements AuthProvider {
 
   constructor(
     private readonly browser: MerchantBrowser,
-    private readonly opts: { loginUrl?: string } = {},
+    private readonly opts: { loginUrl?: string; dataDir: string },
   ) {}
 
   private get loginUrl(): string {
     return this.opts.loginUrl ?? this.selectors.loginUrl
+  }
+
+  /** 采集器复用同一个浏览器上下文（登录态、指纹、Cookie 全在里面） */
+  async page(): Promise<import('playwright-core').Page> {
+    return this.browser.page()
+  }
+
+  /** 登录成功后备份 storageState：profile 万一被清掉，还能自动恢复登录态 */
+  private async persistStorageState(): Promise<void> {
+    try {
+      const context = await this.browser.ensure()
+      const state = await context.storageState()
+      const dir = path.join(this.opts.dataDir, 'accounts')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'default.json'), JSON.stringify(state), { mode: 0o600 })
+    } catch {
+      // 备份失败不影响登录主流程
+    }
   }
 
   async startQr(): Promise<QrChallenge> {
@@ -108,6 +126,7 @@ export class MerchantAuthProvider implements AuthProvider {
     const page = await this.browser.page()
     if (await this.isLoggedIn(page)) {
       this.qr.delete(challengeId)
+      await this.persistStorageState()
       return { status: 'confirmed', account: await this.readAccount(page) }
     }
     return { status: 'pending' }
@@ -169,6 +188,7 @@ export class MerchantAuthProvider implements AuthProvider {
     await page.waitForTimeout(2500)
 
     if (await this.isLoggedIn(page)) {
+      await this.persistStorageState()
       return { status: 'ok', account: await this.readAccount(page) }
     }
 

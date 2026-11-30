@@ -159,6 +159,14 @@ export class Db {
     return row.n
   }
 
+  /** 最近一次成功落库的接口结构指纹，用于检测「接口改版」 */
+  latestSchemaHash(module: string): string | null {
+    const row = this.sqlite
+      .prepare('SELECT schema_hash FROM raw_payload WHERE module = ? ORDER BY collected_at DESC LIMIT 1')
+      .get(module) as { schema_hash: string } | undefined
+    return row?.schema_hash ?? null
+  }
+
   close(): void {
     this.sqlite.close()
   }

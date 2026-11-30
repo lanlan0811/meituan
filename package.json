@@ -21,7 +21,8 @@
     "verify:desktop": "pnpm build && node scripts/verify-desktop.mjs",
     "verify:server": "pnpm --filter @dental-ops/server typecheck && pnpm --filter @dental-ops/server test",
     "verify:design": "node scripts/compare-prototypes.mjs",
-    "verify": "pnpm verify:server && pnpm verify:ui && pnpm verify:desktop"
+    "verify": "pnpm verify:server && pnpm verify:ui && pnpm verify:desktop",
+    "probe:merchant": "pnpm --filter @dental-ops/server probe"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.7",

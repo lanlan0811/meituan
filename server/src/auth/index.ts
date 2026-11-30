@@ -11,8 +11,9 @@ export function createAuthProvider(config: ServerConfig): AuthProvider {
       userDataDir: path.join(config.dataDir, 'merchant'),
       headless: !config.merchantHeadful,
       channel: config.merchantChannel,
+      storageStatePath: path.join(config.dataDir, 'merchant', 'accounts', 'default.json'),
     })
-    return new MerchantAuthProvider(browser, { loginUrl: config.loginUrl })
+    return new MerchantAuthProvider(browser, { loginUrl: config.loginUrl, dataDir: config.dataDir })
   }
   return new MockAuthProvider()
 }

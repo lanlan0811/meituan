@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 
@@ -5,6 +6,8 @@ export interface BrowserOptions {
   userDataDir: string
   headless: boolean
   channel: string
+  /** storageState 备份（profile 丢失时用来自动恢复登录态） */
+  storageStatePath?: string
 }
 
 /**
@@ -21,13 +24,22 @@ export class MerchantBrowser {
 
   async ensure(): Promise<BrowserContext> {
     if (this.context) return this.context
-    this.context = await chromium.launchPersistentContext(path.join(this.options.userDataDir, 'chromium-profile'), {
+    const profileDir = path.join(this.options.userDataDir, 'chromium-profile')
+    // profile 是首选（连设备指纹一起保留）；只有 profile 不存在时才用 storageState 兜底恢复
+    const freshProfile = !fs.existsSync(profileDir)
+    const storageState =
+      freshProfile && this.options.storageStatePath && fs.existsSync(this.options.storageStatePath)
+        ? this.options.storageStatePath
+        : undefined
+
+    this.context = await chromium.launchPersistentContext(profileDir, {
       channel: this.options.channel,
       headless: this.options.headless,
       viewport: { width: 1280, height: 820 },
       locale: 'zh-CN',
       timezoneId: 'Asia/Shanghai',
       args: ['--disable-blink-features=AutomationControlled'],
+      ...(storageState ? { storageState } : {}),
     })
     return this.context
   }

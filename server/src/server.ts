@@ -27,7 +27,7 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
   const snapshots = new Snapshots(db)
   const session = new SessionStore(db)
   const provider = createAuthProvider(config)
-  const sync = new SyncService({ config, db, snapshots, session })
+  const sync = new SyncService({ config, db, snapshots, session, provider })
 
   // mock 数据源：首次启动自动灌一份演示快照，登录后即可看到完整界面
   if (config.dataSource === 'mock' && !snapshots.get('stores')) {
