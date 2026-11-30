@@ -7,10 +7,8 @@ out/
 lib/
 *.tsbuildinfo
 
-# dist/ 是插件安装后直接运行的产物（安装时不会构建），因此必须提交进仓库。
+# 构建产物：源码可复现，`pnpm build` / `pnpm desktop` 会重新生成，不入库
 dist/
-!dist/
-!dist/**
 
 # Test coverage
 coverage/
