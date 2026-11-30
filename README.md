@@ -1,83 +1,115 @@
-# 管理系统 · 美团口腔 5 店统一后台（前端）
+# 管理系统 · 美团口腔 5 店统一后台
 
 5 家美团口腔门店的统一运营后台：运营总览、门店管理、预约排期、评价管理、团购商品。
-当前是**前端渲染层**（前后端分离，后端接口边界已留在 `src/data/api.ts`），同一份代码可以跑两种形态：
+前后端分离：
 
-| 形态 | 命令 | 说明 |
-| --- | --- | --- |
-| Web（真机浏览器） | `pnpm dev` → http://localhost:5173 | 日常开发、真机验证 |
-| Web（构建产物） | `pnpm preview` → http://localhost:4173 | 验收/截图用 |
-| 桌面端（Electron） | `pnpm desktop` | 先 build，再开窗口（仅 Windows 10+） |
-| 桌面端开发态 | `pnpm desktop:dev` | 连 vite dev server，带 DevTools |
+- `src/`：React 19 + Vite 前端，可跑 **Web** 与 **Electron 桌面端**（仅 Windows 10+）
+- `server/`：Node + Fastify 后端，负责「经营宝登录 + 数据采集 + 只读 API」
+- `shared/`：前后端共用的领域模型与演示数据
 
-> 首次安装依赖后如果 `electron` 的二进制没下下来（`node_modules/electron/dist` 不存在），
-> 用国内镜像补一次：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`。
+**当前阶段**：后端骨架 + 登录链路 + 只读数据接口已完成，默认跑 `mock` 数据源，整条链路（登录页 → 5 个页面 → 同步 → 会话持久化）可完整验收；经营宝真实采集器等 M0 联调（见 `docs/merchant-map.md`）后补齐。**本期只读，不向美团提交任何写操作。**
 
 ## 快速开始
 
 ```bash
 pnpm install
-pnpm desktop          # 桌面端：构建 + 打开窗口
-pnpm dev              # 或者只在浏览器里看
+
+# 后端 + 前端一起跑（推荐）
+pnpm dev:all          # API: 127.0.0.1:8787   Web: localhost:5173
+
+# 或者分开跑
+pnpm api              # 只起后端（mock 数据源）
+pnpm dev              # 只起前端
+
+# 桌面端
+pnpm desktop          # 先 build，再打开窗口（窗口会连 127.0.0.1:8787，需后端已启动）
 ```
+
+打开后是**我们自己的登录页**：扫码 / 账号密码两种方式。mock 数据源下点「模拟扫码成功」即可进入系统；切到真实数据源后，扫码/密码都会驱动后台的真实 Chromium 去经营宝登录，登录成功后直接落在运营总览。
+
+## 登录与「永久登录」怎么做的
+
+- 登录界面在我们这边：后端用 Playwright 驱动一个常驻 Chromium 打开经营宝登录页，把**二维码截图、验证码图片**搬给我们的 UI；账号密码由我们的表单填进真实登录页。前端全程看不到美团页面。
+- 三层持久化：`storageState`（Cookie + localStorage）+ 持久化浏览器 profile + SQLite 里的会话元数据。重启后端 / 桌面端 / Windows 后仍是登录态。
+- 保活：每 5 分钟（夜间 30 分钟）访问一次经营宝刷新会话；连续 3 次失败才判定失效，避免偶发网络抖动误判。
+- 关窗不退出：桌面端关窗收进托盘，后台继续保活；托盘菜单可「打开主界面 / 退出」。开机自启用 `scripts/start-desktop.ps1`（把它放进 `shell:startup`）。
+- 失效时：顶部横幅提示、数据保留最后一次快照；点「重新登录」回到我们的登录页，成功后自动恢复，不用重启。
+- 密码只在内存里传给登录页，不落库、不写日志；「记住账号」只存账号名。
+- **诚实说明**：会话最终由美团控制（Cookie 上限、风控、改版都可能让会话失效），物理上无法保证「永远不掉」。上面的组合让它实际表现为「装一次、一直用」，真掉线时是一键恢复。若需要完全无人值守，可加「DPAPI 加密保存密码做静默续登」（默认关，需单独确认）。
+
+## 数据来源与限制
+
+- 数据全部来自美团经营宝接口返回的 JSON：后端驱动真实页面、拦截匹配的 XHR（`mtgsig` 由页面自己生成），**不逆向签名**。
+- 页面只做只读展示；`回复评价 / 改价 / 接单开关 / 确认预约` 目前都只弹「只读模式」提示。
+- 部分数据可能不在经营宝（如团购价格/库存可能在 `e.meituan.com`）；缺失模块会显示「未接入」，不会用假数据填充。
 
 ## 目录
 
 ```
-electron/
-  main.cjs            # 主进程：app:// 协议、单实例、外链走系统浏览器
-  preload.cjs         # 只暴露 window.desktop = { isDesktop, platform, electronVersion, appVersion }
-src/
-  main.tsx            # HashRouter + 三份样式入口
-  App.tsx             # 外壳：侧栏导航、路由、Provider、Toast
-  pages/              # 5 个页面（全部接 store/mock，含空态与交互）
-  components/         # Drawer / Tabs / Segmented / Switch / Toast（复用 --ts-* 设计系统）
-  data/
-    types.ts          # 领域类型
-    mock.ts           # 演示数据（门店、KPI、排期、评价、价格矩阵）
-    api.ts            # 后端接口边界：OpsApi + createHttpApi()
-  store/AppStore.tsx  # 页面状态（接单开关、确认预约、回复评价、价格对齐、toast）
-  styles/
-    tokens.css        # 设计变量（由画布设计系统导出，勿手改数值口径）
-    components.css    # 设计系统组件
-    pages.css         # 5 个页面样式（合并去重 + .ms-page--<page> 作用域隔离冲突）
+server/                    后端
+  src/index.ts             启动、监听、常驻任务
+  src/server.ts            Fastify 装配（CORS / 错误处理）
+  src/api.ts               路由：/api/auth/*、/api/overview、/api/sync…
+  src/db.ts                SQLite（node:sqlite）：快照 / 同步记录 / 原始响应
+  src/snapshots.ts         模块快照读写
+  src/seed.ts              mock 数据源：用 shared/seed 灌快照
+  src/auth/                登录编排：session / mock provider / 经营宝 provider
+  src/merchant/            浏览器管理 + 选择器配置
+  src/sync.ts              同步编排（mock 重建快照 / 真实采集器待补）
+  src/runtime.ts           保活 + 定时同步
+  src/api.test.ts          路由与登录状态机测试
+shared/
+  domain.ts                前后端共用类型（页面 DTO 与 API 契约）
+  seed.ts                  演示数据（mock 数据源唯一来源）
+src/                       前端
+  auth/AuthProvider.tsx    登录态查询与刷新
+  pages/LoginPage.tsx      我们自己的登录页（扫码 / 账号密码 / 验证码）
+  data/client.ts, api.ts   HTTP 客户端与接口封装
+  data/hooks.ts            react-query 查询 hooks（60s 自动刷新）
+  components/TrendChart.tsx 数据驱动折线图
 scripts/
-  verify-ui.mjs       # Web 端交互验收 + 截图（artifacts/ui）
-  verify-electron.cjs # Electron 端验收 + 5 路由截图（artifacts/desktop）
-  compare-prototypes.mjs # 与画布原型的像素级位置比对（需要本地 .dsh-canvas）
+  dev-all.mjs              同时起后端与前端
+  verify-ui.mjs            Web 验收（登录 → 5 页交互 → 截图）
+  verify-desktop.mjs       桌面端验收入口（自动拉起后端）
+  verify-electron.cjs      Electron 内验收（app:// + 跨域 + 5 路由截图）
+  compare-prototypes.mjs   与画布原型的像素位置比对
+docs/merchant-map.md       经营宝接入探测清单（M0）
 ```
 
 ## 验收
 
 ```bash
-pnpm verify           # = verify:ui + verify:desktop，需要本机有 Edge/Chrome
-pnpm verify:design    # 有 .dsh-canvas 原型时才跑，输出偏移超过 2px 的元素
+pnpm verify:server    # 后端 typecheck + 7 个接口/登录状态机测试
+pnpm verify:ui        # 起 API + preview，登录 → 5 页交互 → 截图（artifacts/ui）
+pnpm verify:desktop   # 真实 electron/main.cjs：app:// 加载、跨域、5 路由截图
+pnpm verify:design    # 与画布原型比对元素位置（需要本地 .dsh-canvas）
+pnpm verify           # = server + ui + desktop
 ```
 
-- `verify:ui`：总览切时间范围、门店开关、排期确认预约、评价回复抽屉（模板/发布/ESC）、
-  商品价格矩阵一键对齐、1024 宽窄屏、控制台错误，全部断言通过才算过。
-- `verify:desktop`：真实跑 `electron/main.cjs`，检查 `app://` 加载、preload 桥、外壳双列布局，
-  并把 5 个路由的窗口截图落到 `artifacts/desktop/`。
-- 两个脚本的截图目录 `artifacts/` 不入库。
+`verify:ui` 覆盖 22 项：未登录落登录页、模拟扫码进入总览、KPI 切换、门店开关只读提示、排期待确认 21 条、确认预约只读、评价抽屉/模板/发布只读、价格矩阵 8 处差异、刷新免登录、1024 窄屏、无 JS 报错。
 
-## 几个实现决定
+当前实测：`verify:server` 7/7、`verify:ui` 22/22、`verify:desktop` 12/12、`verify:design` 位置偏移 0。
 
-1. **桌面端用 `app://` 自定义协议，不用 `file://`**
-   Vite 产物是 ES module + 相对资源，`file://` 下 origin 为 `null`，Chromium 会按 CORS 直接拦脚本，
-   窗口白屏。主进程注册 `app://`（standard + secure + supportFetchAPI），把请求映射到 `dist/`，
-   这样模块、`localStorage`、`fetch` 都正常，HashRouter 的深链接也能直接打开。
-2. **HashRouter**
-   桌面端刷新/深链接不会 404；Web 与桌面共用同一套路由。
-3. **样式冲突用页面作用域收口**
-   5 个原型页里存在同名但语义不同的类（`.ms-table`、`.ms-insight`、`.ms-legend`、`.ms-reason`…）。
-   合并 `layout.css` 时统一把「同名不同样式」的变体收进 `.ms-page--<page>`，`<main>` 上按路由挂对应类，
-   避免像 `.ms-insight` 那样被别的页面把 `margin` 带进来。
-4. **演示数据与接口边界分开**
-   页面只依赖 `store/mock`；后端就绪后按 `src/data/api.ts` 里的 `OpsApi` 把 mock 换成 HTTP 调用即可，
-   字段口径见 `src/data/types.ts`。
+## 工程约定
+
+1. **桌面端用 `app://` 自定义协议**加载 `dist`：Vite 产物是 ES module，`file://` 下 origin 为 `null` 会被 CORS 拦成白屏；`app://` 有正常 origin，模块 / localStorage / fetch 都可用。
+2. **HashRouter**：Web 与桌面共用，深链接刷新不 404。
+3. **快照存储而不是强拆表**：经营宝真实字段要等 M0 抓包确定，v1 以「模块快照 + 原始响应」落库，天然适配后续 schema 变化；M0 后再按真实字段拆归一化表。
+4. **登录态只在后端**：前端不接触 Cookie，不保存密码；所有经营宝调用都经由后端常驻浏览器。
+5. **只读优先**：写操作需要单独的接口探测 + 二次确认 + 审计，放在下一阶段。
+
+## 常见问题
+
+- **`electron` 二进制没下载**（`node_modules/electron/dist` 不存在）：
+  `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
+- **`pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`**：本仓库已在 `pnpm-workspace.yaml` 放行 `esbuild`；若仍报错，执行 `pnpm approve-builds --all`。
+- **Electron 窗口白屏**：确认 `pnpm build` 已跑过（桌面端加载 `dist`）。
+- **页面提示「数据服务未启动」**：先 `pnpm api`；默认端口 8787，可用 `PORT` 覆盖，前端用 `VITE_API_BASE_URL` 覆盖。
+- **某些 AI/CI 环境里 Electron 变成普通 Node**：环境变量里若有 `ELECTRON_RUN_AS_NODE=1` 先清掉（`pnpm verify:desktop` 会自动清）。
 
 ## 还没做
 
-- 后端接口（当前全部是本地演示数据，操作只改内存状态并弹 toast 提示「未提交美团」）。
-- 安装包打包（electron-builder / NSIS）与自动更新；现在跑的是「构建 + 直接开窗口」。
-- 美团开放平台授权、真实数据同步、报表落盘导出。
+- **M0**：用真实账号登录一次经营宝，抓出登录页选择器与 5 个模块的接口结构（`docs/merchant-map.md`），随后补 `server/src/collectors/`。
+- 写操作（回复评价 / 改价 / 接单开关 / 确认预约）：需逐接口探测 + 二次确认 + 审计日志。
+- 安装包打包（electron-builder / NSIS）、开机自启与托盘常驻（当前 `electron/main.cjs` 只有单实例与关窗退出）。
+- 多账号矩阵、后端上服务器与多用户鉴权。

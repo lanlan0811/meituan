@@ -2,22 +2,29 @@
   "name": "dental-ops-console",
   "private": true,
   "version": "0.1.0",
-  "description": "口腔门店统一管理后台（前端渲染层，可跑 Electron 桌面端与 Web）",
+  "description": "口腔门店统一管理后台（Web + Electron 桌面端，后端见 server/）",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
+    "api": "pnpm --filter @dental-ops/server dev",
+    "api:start": "pnpm --filter @dental-ops/server start",
+    "dev:all": "node scripts/dev-all.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
+    "typecheck:server": "pnpm --filter @dental-ops/server typecheck",
+    "test:server": "pnpm --filter @dental-ops/server test",
     "desktop:dev": "electron . --dev",
     "desktop": "pnpm build && electron .",
     "verify:ui": "pnpm build && node scripts/verify-ui.mjs",
     "verify:desktop": "pnpm build && node scripts/verify-desktop.mjs",
+    "verify:server": "pnpm --filter @dental-ops/server typecheck && pnpm --filter @dental-ops/server test",
     "verify:design": "node scripts/compare-prototypes.mjs",
-    "verify": "pnpm verify:ui && pnpm verify:desktop"
+    "verify": "pnpm verify:server && pnpm verify:ui && pnpm verify:desktop"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.62.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

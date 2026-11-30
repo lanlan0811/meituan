@@ -66,3 +66,9 @@ official-website/
 
 # 验收截图
 artifacts/
+
+# 后端本地数据（SQLite / 登录态 / 浏览器 profile）
+.data/
+.data-*/
+server/.data*/
+

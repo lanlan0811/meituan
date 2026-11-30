@@ -1,0 +1,282 @@
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import type { DayOffset, QrStatusResponse, SessionInfo } from '../../shared/domain'
+import { countPriceDiffs, maxPriceGap } from '../../shared/seed'
+import { ApiError } from './api-error'
+import type { ServerConfig } from './config'
+import type { Db } from './db'
+import type { AuthProvider } from './auth/provider'
+import type { SessionStore } from './auth/session'
+import type { Snapshots } from './snapshots'
+import type { SyncModule, SyncService } from './sync'
+
+export interface ApiDeps {
+  config: ServerConfig
+  db: Db
+  snapshots: Snapshots
+  session: SessionStore
+  provider: AuthProvider
+  sync: SyncService
+}
+
+const rangeSchema = z.enum(['today', '7d', '30d'])
+const daySchema = z.union([z.literal('-1'), z.literal('0'), z.literal('1')])
+const statusSchema = z.enum(['pending', 'replied'])
+
+function parse<T>(schema: z.ZodType<T>, value: unknown, field: string): T {
+  const result = schema.safeParse(value)
+  if (!result.success) {
+    throw new ApiError('BAD_REQUEST', `参数 ${field} 不合法`)
+  }
+  return result.data
+}
+
+function latest(...dates: Array<string | undefined>): string {
+  return dates.filter(Boolean).sort().at(-1) ?? new Date().toISOString()
+}
+
+export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
+  const { config, snapshots, session, provider, sync } = deps
+
+  const requireAuth = (): SessionInfo => {
+    const info = session.info()
+    if (info.loggedIn) return info
+    if (info.status === 'expired') throw new ApiError('NEEDS_REAUTH', '经营宝登录已失效，请重新登录')
+    throw new ApiError('NOT_LOGGED_IN', '请先登录美团经营宝')
+  }
+
+  const finishLogin = (account: { name: string; storeCount: number }) => {
+    const info = session.login(account)
+    // 真实数据源登录后立刻拉一次；mock 数据源启动时已经灌好快照，避免自动化测试里抢同步锁
+    if (config.dataSource === 'merchant-web') {
+      void sync.run().catch(() => undefined)
+    }
+    return info
+  }
+
+  /* ---------------- 基础 ---------------- */
+
+  app.get('/api/health', async () => ({
+    ok: true,
+    version: config.adapterVersion,
+    dataSource: config.dataSource,
+    dbPath: deps.db.file,
+    now: new Date().toISOString(),
+  }))
+
+  app.get('/api/meta', async () => {
+    const timestamps = snapshots.timestamps()
+    const lastSync: Record<string, string> = {}
+    for (const [key, at] of Object.entries(timestamps)) {
+      const module = key.split(':')[0] ?? key
+      if (!lastSync[module] || at > lastSync[module]) lastSync[module] = at
+    }
+    const stores = snapshots.get('stores')
+    const info = session.info()
+    const warnings: string[] = []
+    if (info.status === 'expired') warnings.push('经营宝登录已失效，数据停止更新')
+    if (!stores) warnings.push('还没有同步过数据，请先登录并同步')
+    if (config.dataSource === 'merchant-web' && !snapshots.get('products')) {
+      warnings.push('团购商品采集尚未接入，商品页会显示空态')
+    }
+    return {
+      dataSource: config.dataSource,
+      adapterVersion: config.adapterVersion,
+      session: info,
+      needsReauth: info.status === 'expired',
+      lastSync,
+      storeCount: stores?.value.length ?? info.account?.storeCount ?? 0,
+      warnings,
+      generatedAt: new Date().toISOString(),
+    }
+  })
+
+  /* ---------------- 登录 ---------------- */
+
+  app.get('/api/auth/session', async () => session.info())
+
+  app.post('/api/auth/qr', async () => provider.startQr())
+
+  app.get<{ Params: { id: string } }>('/api/auth/qr/:id', async (request) => {
+    const result = await provider.pollQr(request.params.id)
+    if (result.status === 'confirmed' && result.account) {
+      finishLogin(result.account)
+    }
+    return result
+  })
+
+  // 仅 mock 数据源：模拟扫码确认（真实环境不存在这个接口）
+  app.post<{ Params: { id: string } }>('/api/auth/qr/:id/confirm', async (request) => {
+    if (!provider.confirmQr) throw new ApiError('NOT_SUPPORTED', '当前数据源不支持模拟扫码')
+    await provider.confirmQr(request.params.id)
+    return { status: 'ok' as const }
+  })
+
+  app.post<{ Body: { account?: string; password?: string } }>('/api/auth/password', async (request) => {
+    const body = request.body ?? {}
+    if (!body.account || !body.password) {
+      throw new ApiError('BAD_REQUEST', '请填写账号和密码')
+    }
+    const result = await provider.password(body.account, body.password)
+    if (result.status === 'ok') {
+      finishLogin(result.account)
+    }
+    return result
+  })
+
+  app.post<{ Params: { id: string }; Body: { code?: string } }>(
+    '/api/auth/challenge/:id',
+    async (request) => {
+      const code = request.body?.code
+      if (!code) throw new ApiError('BAD_REQUEST', '请填写验证码')
+      const result = await provider.submitChallenge(request.params.id, code)
+      if (result.status === 'ok') {
+        finishLogin(result.account)
+      }
+      return result
+    },
+  )
+
+  app.post('/api/auth/logout', async (_request, reply) => {
+    await provider.logout()
+    session.logout()
+    return reply.code(204).send()
+  })
+
+  /* ---------------- 只读数据 ---------------- */
+
+  app.get('/api/overview', async (request) => {
+    requireAuth()
+    const range = parse(rangeSchema, (request.query as { range?: string }).range ?? '7d', 'range')
+    const overview = snapshots.get(`overview:${range}`)
+    if (!overview) throw new ApiError('UPSTREAM_FAILED', '还没有运营数据，先点一次同步')
+    const trend = snapshots.get(range === '30d' ? 'trend:30' : 'trend:14')
+    return {
+      range,
+      sub: overview.value.sub,
+      kpis: overview.value.kpis,
+      stores: overview.value.stores,
+      trend: trend?.value ?? { points: [], weekendDates: [] },
+      updatedAt: latest(overview.updatedAt, trend?.updatedAt),
+      partial: !trend || !snapshots.get('prices'),
+    }
+  })
+
+  app.get('/api/stores', async () => {
+    requireAuth()
+    const items = snapshots.get('stores')
+    if (!items) throw new ApiError('UPSTREAM_FAILED', '还没有门店数据，先点一次同步')
+    const settings = snapshots.get('stores:settings')
+    const log = snapshots.get('stores:log')
+    const prices = snapshots.get('prices')
+    return {
+      items: items.value,
+      settings: settings?.value ?? {
+        businessHours: '09:00 – 20:00',
+        cutOffMinutes: 60,
+        alertBadReview: true,
+        followBasePrice: false,
+      },
+      syncLog: log?.value ?? [],
+      priceDiffs: prices ? countPriceDiffs(prices.value.rows) : 0,
+      updatedAt: latest(items.updatedAt, prices?.updatedAt),
+    }
+  })
+
+  app.get('/api/schedule', async (request) => {
+    requireAuth()
+    const day = parse(daySchema, (request.query as { day?: string }).day ?? '0', 'day')
+    const snapshot = snapshots.get(`schedule:${day}`)
+    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有排期数据，先点一次同步')
+    return {
+      day: Number(day) as DayOffset,
+      label: snapshot.value.label,
+      weekday: snapshot.value.weekday,
+      capacity: snapshot.value.capacity,
+      pending: snapshot.value.pending,
+      pendingTotal: snapshot.value.pendingTotal,
+      cancelReasons: snapshot.value.cancelReasons,
+      stats: snapshot.value.stats,
+      updatedAt: snapshot.updatedAt,
+    }
+  })
+
+  app.get('/api/reviews', async (request) => {
+    requireAuth()
+    const query = request.query as { status?: string; store?: string }
+    const status = parse(statusSchema, query.status ?? 'pending', 'status')
+    const list = snapshots.get(`reviews:${status}`)
+    const meta = snapshots.get('reviews:meta')
+    if (!list || !meta) throw new ApiError('UPSTREAM_FAILED', '还没有评价数据，先点一次同步')
+    const items = query.store ? list.value.filter((item) => item.store === query.store) : list.value
+    return {
+      items,
+      summary: meta.value.summary,
+      dist: meta.value.dist,
+      reasons: meta.value.reasons,
+      updatedAt: latest(list.updatedAt, meta.updatedAt),
+    }
+  })
+
+  app.get('/api/products', async () => {
+    requireAuth()
+    const snapshot = snapshots.get('products')
+    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有商品数据，先点一次同步')
+    return { items: snapshot.value, updatedAt: snapshot.updatedAt }
+  })
+
+  app.get('/api/prices', async () => {
+    requireAuth()
+    const snapshot = snapshots.get('prices')
+    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有价格数据，先点一次同步')
+    return {
+      stores: snapshot.value.stores,
+      storeNos: snapshot.value.storeNos,
+      rows: snapshot.value.rows,
+      diffs: countPriceDiffs(snapshot.value.rows),
+      maxGap: maxPriceGap(snapshot.value.rows),
+      updatedAt: snapshot.updatedAt,
+    }
+  })
+
+  /* ---------------- 同步 ---------------- */
+
+  app.post<{ Body: { modules?: string[] } }>('/api/sync', async (request, reply) => {
+    requireAuth()
+    const requested = request.body?.modules
+    const modules = (requested && requested.length ? requested : undefined)?.filter((item): item is SyncModule =>
+      ['stores', 'overview', 'trend', 'schedule', 'reviews', 'products', 'prices'].includes(item),
+    )
+    const started = sync.start(modules ?? undefined)
+    return reply.code(202).send(started)
+  })
+
+  app.get<{ Params: { id: string } }>('/api/sync/:id', async (request) => {
+    requireAuth()
+    const run = sync.get(request.params.id)
+    if (!run) throw new ApiError('BAD_REQUEST', '同步任务不存在')
+    return run
+  })
+
+  /* ---------------- SSE（心跳 + 登录态） ---------------- */
+
+  app.get('/api/events', (request, reply) => {
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'Access-Control-Allow-Origin': request.headers.origin ?? '*',
+    })
+    const send = (event: string, data: unknown) => {
+      reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    }
+    send('session', session.info())
+    const timer = setInterval(() => send('session', session.info()), 15_000)
+    request.raw.on('close', () => clearInterval(timer))
+  })
+
+  // 供测试/调试：拿到当前二维码状态（不轮询时用）
+  app.get<{ Params: { id: string } }>('/api/auth/qr/:id/peek', async (request): Promise<QrStatusResponse> => {
+    return provider.pollQr(request.params.id)
+  })
+}

@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { DAY_META, SLOT_LABELS, CANCEL_REASONS, capacityFor, capacityStats, cellLevel } from '../data/mock'
+import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
+import { useSchedule } from '../data/hooks'
+import { cellLevel, SLOT_LABELS } from '../data/mock'
 import type { DayOffset } from '../data/types'
-import { useApp } from '../store/AppStore'
+import { useToast } from '../store/ToastStore'
 
 const ARROW_RIGHT = <path d="M4 12h16M14 6l6 6-6 6" />
 const CHEVRON_LEFT = <path d="M15 6l-6 6 6 6" />
@@ -11,21 +13,26 @@ const CHEVRON_RIGHT = <path d="M9 6l6 6-6 6" />
 const OFFSETS: DayOffset[] = [-1, 0, 1]
 
 export function SchedulePage() {
-  const { pendingAppointments, pendingTotal, confirmAppointment, showToast } = useApp()
+  const { showToast } = useToast()
   const [offset, setOffset] = useState<DayOffset>(0)
+  const query = useSchedule(offset)
+  const data = query.data
 
-  const meta = DAY_META[offset]
-  const rows = capacityFor(offset)
-  const stats = capacityStats(rows)
+  if (query.isLoading) return <PageSkeleton rows={4} />
+  if (query.isError || !data) {
+    return <PageError error={query.error} onRetry={() => void query.refetch()} />
+  }
+
   const isToday = offset === 0
-  const maxReason = Math.max(...CANCEL_REASONS.map((item) => item.value))
-  const cancelTotal = CANCEL_REASONS.reduce((sum, item) => sum + item.value, 0)
+  const rows = data.capacity
+  const maxReason = Math.max(1, ...data.cancelReasons.map((item) => item.value))
+  const cancelTotal = data.cancelReasons.reduce((sum, item) => sum + item.value, 0)
 
   const shift = (delta: number) => {
     const index = OFFSETS.indexOf(offset)
     const next = OFFSETS[index + delta]
     if (next === undefined) {
-      showToast('演示数据只覆盖昨天 / 今天 / 明天')
+      showToast('目前只同步昨天 / 今天 / 明天三天的排期')
       return
     }
     setOffset(next)
@@ -42,31 +49,19 @@ export function SchedulePage() {
       <div className="ms-top">
         <div>
           <h1 className="ms-title">预约排期</h1>
-          <p className="ms-sub">
-            5 家门店{isToday ? '今日' : meta.label}到店安排 · 每 30 分钟刷新一次空闲时段
-          </p>
+          <p className="ms-sub">5 家门店{isToday ? '今日' : data.label}到店安排 · 每 30 分钟刷新一次空闲时段</p>
         </div>
         <div className="ms-top__actions">
           <div className="ms-datenav">
-            <button
-              type="button"
-              className="ts-icon-btn"
-              aria-label="前一天"
-              onClick={() => shift(-1)}
-            >
+            <button type="button" className="ts-icon-btn" aria-label="前一天" onClick={() => shift(-1)}>
               <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 {CHEVRON_LEFT}
               </svg>
             </button>
             <span className="ms-datenav__label">
-              {meta.label} <span>{meta.weekday}</span>
+              {data.label} <span>{data.weekday}</span>
             </span>
-            <button
-              type="button"
-              className="ts-icon-btn"
-              aria-label="后一天"
-              onClick={() => shift(1)}
-            >
+            <button type="button" className="ts-icon-btn" aria-label="后一天" onClick={() => shift(1)}>
               <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 {CHEVRON_RIGHT}
               </svg>
@@ -78,7 +73,7 @@ export function SchedulePage() {
           <button
             type="button"
             className="ts-btn ts-btn--primary"
-            onClick={() => showToast('演示环境：新建预约需对接美团预约接口')}
+            onClick={() => showToast('只读模式：新建预约不会提交到美团')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 5v14M5 12h14" />
@@ -91,19 +86,19 @@ export function SchedulePage() {
       <div className="ms-body">
         <section className="ms-stats" aria-label="当日排期概览">
           <div className="ms-stat">
-            <span className="ms-stat__value">{stats.used}</span>
-            <span className="ms-stat__label">已排 / {stats.total} 个时段</span>
+            <span className="ms-stat__value">{data.stats.used}</span>
+            <span className="ms-stat__label">已排 / {data.stats.total} 个时段</span>
           </div>
           <div className="ms-stat">
-            <span className="ms-stat__value">{isToday ? pendingTotal : meta.pending}</span>
+            <span className="ms-stat__value">{data.pendingTotal}</span>
             <span className="ms-stat__label">待前台确认</span>
           </div>
           <div className="ms-stat">
-            <span className="ms-stat__value">{stats.fullSlots}</span>
+            <span className="ms-stat__value">{data.stats.fullSlots}</span>
             <span className="ms-stat__label">已满时段</span>
           </div>
           <div className="ms-stat">
-            <span className="ms-stat__value">92%</span>
+            <span className="ms-stat__value">{data.stats.arrivalRate}%</span>
             <span className="ms-stat__label">昨日到店率</span>
           </div>
         </section>
@@ -112,7 +107,10 @@ export function SchedulePage() {
           <div className="ms-card__head">
             <div>
               <h2 className="ms-card__title">今日时段产能</h2>
-              <p className="ms-card__meta">已约 / 可约 · 按门店分行</p>
+              <p className="ms-card__meta">
+                已约 / 可约 · 按门店分行
+                <DataStamp updatedAt={data.updatedAt} />
+              </p>
             </div>
             <Link className="ms-link" to="/stores">
               门店设置
@@ -130,11 +128,7 @@ export function SchedulePage() {
                 <tr>
                   <th scope="col">门店 / 负荷</th>
                   {SLOT_LABELS.map((label) => (
-                    <th
-                      key={label}
-                      scope="col"
-                      className={isToday && label === '17:00' ? 'ms-now' : undefined}
-                    >
+                    <th key={label} scope="col" className={isToday && label === '17:00' ? 'ms-now' : undefined}>
                       {label}
                     </th>
                   ))}
@@ -176,14 +170,12 @@ export function SchedulePage() {
             <div className="ms-card__head">
               <div>
                 <h2 className="ms-card__title">待确认预约</h2>
-                <p className="ms-card__meta">
-                  {isToday ? pendingTotal : meta.pending} 条 · 需在到店前 2 小时确认
-                </p>
+                <p className="ms-card__meta">{data.pendingTotal} 条 · 需在到店前 2 小时确认</p>
               </div>
               <button
                 type="button"
                 className="ms-link ms-link--btn"
-                onClick={() => showToast('演示环境：仅展示今天最近的 5 条待确认预约')}
+                onClick={() => showToast('只读模式：暂不支持查看全部待确认预约')}
               >
                 查看全部
                 <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -203,8 +195,8 @@ export function SchedulePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {isToday && pendingAppointments.length > 0 ? (
-                    pendingAppointments.map((item) => (
+                  {data.pending.length > 0 ? (
+                    data.pending.map((item) => (
                       <tr key={item.id}>
                         <td className="ms-time">{item.time}</td>
                         <td>{item.store}</td>
@@ -219,7 +211,7 @@ export function SchedulePage() {
                           <button
                             type="button"
                             className="ts-btn ts-btn--sm ts-btn--secondary"
-                            onClick={() => confirmAppointment(item.id)}
+                            onClick={() => showToast('只读模式：确认预约不会提交到美团')}
                           >
                             确认
                           </button>
@@ -229,7 +221,7 @@ export function SchedulePage() {
                   ) : (
                     <tr>
                       <td colSpan={5} className="ms-empty">
-                        {isToday ? '今天的预约都已确认' : '该日期暂无待确认预约（演示数据）'}
+                        {isToday ? '今天的预约都已确认' : '该日期暂无待确认预约'}
                       </td>
                     </tr>
                   )}
@@ -241,24 +233,30 @@ export function SchedulePage() {
           <section className="ms-card">
             <div className="ms-card__head">
               <div>
-                <h2 className="ms-card__title">{isToday ? '今日' : meta.label}取消 {cancelTotal} 单</h2>
+                <h2 className="ms-card__title">
+                  {isToday ? '今日' : data.label}取消 {cancelTotal} 单
+                </h2>
                 <p className="ms-card__meta">按取消原因</p>
               </div>
             </div>
             <div className="ms-card__body">
               <div className="ms-reasons">
-                {CANCEL_REASONS.map((reason) => (
-                  <div className="ms-reason" key={reason.label}>
-                    <span className="ms-reason__label">{reason.label}</span>
-                    <span className="ms-reason__track">
-                      <span
-                        className="ms-reason__bar"
-                        style={{ width: `${Math.round((reason.value / maxReason) * 100)}%` }}
-                      />
-                    </span>
-                    <span className="ms-reason__num">{reason.value}</span>
-                  </div>
-                ))}
+                {data.cancelReasons.length ? (
+                  data.cancelReasons.map((reason) => (
+                    <div className="ms-reason" key={reason.label}>
+                      <span className="ms-reason__label">{reason.label}</span>
+                      <span className="ms-reason__track">
+                        <span
+                          className="ms-reason__bar"
+                          style={{ width: `${Math.round((reason.value / maxReason) * 100)}%` }}
+                        />
+                      </span>
+                      <span className="ms-reason__num">{reason.value}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="ms-empty">当天没有取消记录</p>
+                )}
               </div>
               <p className="ms-tip">
                 <strong>14:00–16:00 是 5 店共同高峰。</strong>复查与洁牙类预约建议引导到 09:00–11:00，能少排 40 分钟等位。
@@ -269,7 +267,7 @@ export function SchedulePage() {
 
         <p className="ms-foot">
           <span>产能来自各门店当日排班，医生临时请假时整段会变为不可约。</span>
-          <span>示例数据</span>
+          <span>数据来自美团经营宝</span>
         </p>
       </div>
     </>

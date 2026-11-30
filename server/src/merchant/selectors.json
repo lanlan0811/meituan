@@ -1,0 +1,36 @@
+{
+  "version": 0,
+  "note": "经营宝登录页/后台的选择器候选。M0 联调时按真实页面校正；代码只读这里，改选择器不用改代码。",
+  "loginUrl": "https://e.dianping.com/app/merchant-platform",
+  "homeUrl": "https://e.dianping.com/app/merchant-platform",
+  "qr": [
+    "img[src^='data:image']",
+    ".qrcode img",
+    "[class*='qrcode'] img",
+    "[class*='qr'] canvas",
+    "canvas"
+  ],
+  "passwordTab": [
+    "text=账号密码登录",
+    "text=密码登录",
+    "[role='tab']:has-text('密码')",
+    "text=账号登录"
+  ],
+  "accountInput": [
+    "input[name='username']",
+    "input[name='account']",
+    "input[placeholder*='账号']",
+    "input[placeholder*='手机']",
+    "input[type='text']"
+  ],
+  "passwordInput": ["input[name='password']", "input[type='password']"],
+  "captchaInput": ["input[placeholder*='验证码']", "input[name='captcha']"],
+  "captchaImage": ["img[src*='captcha']", "[class*='captcha'] img"],
+  "submit": [
+    "button[type='submit']",
+    "button:has-text('登录')",
+    "[class*='login'] button"
+  ],
+  "loggedInMarker": ["[class*='merchant']", "[class*='sidebar']", "text=经营宝"],
+  "errorText": ["[class*='error']", "[class*='tip']", "[class*='message']"]
+}

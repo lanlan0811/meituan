@@ -1,49 +1,69 @@
 /**
- * 前后端分离的接口边界。
- *
- * 当前页面直接读 `data/mock.ts`（演示数据）。后端就绪后：
- * 1. 配置 VITE_API_BASE_URL；
- * 2. 把页面里的 `mock.xxx` 换成下面 `OpsApi` 的调用；
- * 3. 返回字段与 `data/types.ts` 一致，不需要改组件。
+ * 后端接口封装。字段类型全部来自 `shared/domain.ts`，与 server 共用。
  */
-import type { CapacityRow, DayOffset, KpiItem, RangeKey, ReviewItem, StoreRow } from './types'
+import type {
+  ChallengeSubmitResult,
+  DayOffset,
+  MetaInfo,
+  OverviewResponse,
+  PasswordLoginResult,
+  PricesResponse,
+  ProductsResponse,
+  QrChallenge,
+  QrStatusResponse,
+  RangeKey,
+  ReviewsResponse,
+  ScheduleResponse,
+  SessionInfo,
+  StoresResponse,
+  SyncRunResponse,
+} from './types'
+import { request } from './client'
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
+export const api = {
+  health: () => request<{ ok: boolean; version: string; dataSource: string }>('/api/health'),
+  meta: () => request<MetaInfo>('/api/meta'),
+  session: () => request<SessionInfo>('/api/auth/session'),
 
-export interface OpsApi {
-  /** GET /overview?range=7d */
-  overview(range: RangeKey): Promise<{ kpis: KpiItem[]; stores: StoreRow[] }>
-  /** GET /stores */
-  stores(): Promise<StoreRow[]>
-  /** POST /stores/:id/accepting  { accepting: boolean } */
-  setAccepting(storeId: string, accepting: boolean): Promise<void>
-  /** GET /schedule?day=-1|0|1 */
-  capacity(day: DayOffset): Promise<CapacityRow[]>
-  /** GET /reviews?status=pending|replied */
-  reviews(status: 'pending' | 'replied'): Promise<ReviewItem[]>
-  /** POST /reviews/:id/reply  { body: string } */
-  replyReview(reviewId: string, body: string): Promise<void>
+  startQr: () => request<QrChallenge>('/api/auth/qr', { method: 'POST', body: {}, timeoutMs: 60_000 }),
+  pollQr: (id: string) => request<QrStatusResponse>(`/api/auth/qr/${id}`),
+  /** 仅 mock 数据源可用：模拟扫码成功 */
+  confirmQr: (id: string) => request<{ status: string }>(`/api/auth/qr/${id}/confirm`, { method: 'POST', body: {} }),
+  passwordLogin: (account: string, password: string) =>
+    request<PasswordLoginResult>('/api/auth/password', {
+      method: 'POST',
+      body: { account, password },
+      timeoutMs: 60_000,
+    }),
+  submitChallenge: (id: string, code: string) =>
+    request<ChallengeSubmitResult>(`/api/auth/challenge/${id}`, { method: 'POST', body: { code }, timeoutMs: 60_000 }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST', body: {} }),
+
+  overview: (range: RangeKey) => request<OverviewResponse>(`/api/overview?range=${range}`),
+  stores: () => request<StoresResponse>('/api/stores'),
+  schedule: (day: DayOffset) => request<ScheduleResponse>(`/api/schedule?day=${day}`),
+  reviews: (status: 'pending' | 'replied', store?: string) =>
+    request<ReviewsResponse>(`/api/reviews?status=${status}${store ? `&store=${encodeURIComponent(store)}` : ''}`),
+  products: () => request<ProductsResponse>('/api/products'),
+  prices: () => request<PricesResponse>('/api/prices'),
+
+  sync: () => request<SyncRunResponse>('/api/sync', { method: 'POST', body: {} }),
+  syncRun: (id: string) => request<SyncRunResponse>(`/api/sync/${id}`),
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    ...init,
-  })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  return (await res.json()) as T
-}
+export type Api = typeof api
 
-export function createHttpApi(): OpsApi {
-  return {
-    overview: (range) => request(`/overview?range=${range}`),
-    stores: () => request('/stores'),
-    setAccepting: (storeId, accepting) =>
-      request(`/stores/${storeId}/accepting`, { method: 'POST', body: JSON.stringify({ accepting }) }),
-    capacity: (day) => request(`/schedule?day=${day}`),
-    reviews: (status) => request(`/reviews?status=${status}`),
-    replyReview: (reviewId, body) =>
-      request(`/reviews/${reviewId}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
+/**
+ * 触发一次同步并轮询到结束（后端是 202 + 轮询模式）。
+ * 页面上的「立即同步」「同步全部」都走这里，保证行为一致。
+ */
+export async function runSyncFlow(timeoutMs = 60_000): Promise<SyncRunResponse> {
+  const started = await api.sync()
+  let current = started
+  const deadline = Date.now() + timeoutMs
+  while (current.status === 'running' && Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+    current = await api.syncRun(current.runId)
   }
+  return current
 }

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Drawer } from '../components/Drawer'
+import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
 import { Tabs } from '../components/Tabs'
-import { RATING_DIST, RATING_SUMMARY, REPLY_TEMPLATES, REVIEW_REASONS } from '../data/mock'
+import { REPLY_TEMPLATES } from '../data/mock'
 import type { ReviewItem } from '../data/types'
-import { useApp } from '../store/AppStore'
+import { useReviews, useStores } from '../data/hooks'
+import { useToast } from '../store/ToastStore'
 
 type TabKey = 'pending' | 'replied'
 
@@ -27,21 +29,34 @@ function Stars({ rating }: { rating: number }) {
 }
 
 export function ReviewsPage() {
-  const { reviewsPending, reviewsReplied, replyReview, stores, showToast } = useApp()
+  const { showToast } = useToast()
   const [tab, setTab] = useState<TabKey>('pending')
   const [storeFilter, setStoreFilter] = useState(ALL_STORES)
   const [target, setTarget] = useState<ReviewItem | null>(null)
   const [text, setText] = useState('')
 
-  const list = tab === 'pending' ? reviewsPending : reviewsReplied
-  const filtered = useMemo(
-    () => (storeFilter === ALL_STORES ? list : list.filter((item) => item.store === storeFilter)),
-    [list, storeFilter],
+  const storeParam = storeFilter === ALL_STORES ? undefined : storeFilter
+  const listQuery = useReviews(tab, storeParam)
+  const pendingQuery = useReviews('pending', storeParam)
+  const storesQuery = useStores()
+
+  const data = listQuery.data
+  const summary = data?.summary
+  const replyRate = summary?.replyRate ?? 0
+  const maxDist = Math.max(1, ...(data?.dist.map((item) => item.count) ?? [1]))
+  const maxReason = Math.max(1, ...(data?.reasons.map((item) => item.value) ?? [1]))
+
+  const storeOptions = useMemo(
+    () => storesQuery.data?.items.map((store) => store.name) ?? [],
+    [storesQuery.data],
   )
 
-  const maxDist = Math.max(...RATING_DIST.map((item) => item.count))
-  const maxReason = Math.max(...REVIEW_REASONS.map((item) => item.value))
-  const replyRate = RATING_SUMMARY.replyRate
+  if (listQuery.isLoading) return <PageSkeleton rows={3} />
+  if (listQuery.isError || !data || !summary) {
+    return <PageError error={listQuery.error} onRetry={() => void listQuery.refetch()} />
+  }
+
+  const pendingCount = pendingQuery.data?.items.length ?? 0
 
   const openReply = (review: ReviewItem) => {
     setTarget(review)
@@ -55,12 +70,11 @@ export function ReviewsPage() {
 
   const publish = () => {
     if (!target) return
-    const body = text.trim()
-    if (!body) {
+    if (!text.trim()) {
       showToast('回复内容不能为空')
       return
     }
-    replyReview(target.id, body)
+    showToast('只读模式：回复已生成草稿，不会提交到美团')
     closeReply()
   }
 
@@ -70,14 +84,14 @@ export function ReviewsPage() {
         <div>
           <h1 className="ms-title">评价管理</h1>
           <p className="ms-sub">
-            近 30 天 {RATING_SUMMARY.total} 条评价 · 5 家门店汇总 · 待回复 {reviewsPending.length} 条
+            近 30 天 {summary.total} 条评价 · 5 家门店汇总 · 待回复 {pendingCount} 条
           </p>
         </div>
         <div className="ms-top__actions">
           <button
             type="button"
             className="ts-btn ts-btn--secondary"
-            onClick={() => showToast('提醒设置：差评即时推送已开启（演示）')}
+            onClick={() => showToast('只读模式：提醒设置不会提交到美团')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4z" />
@@ -88,7 +102,7 @@ export function ReviewsPage() {
           <button
             type="button"
             className="ts-btn ts-btn--primary"
-            onClick={() => showToast('批量回复需先勾选评价（演示环境未开放）')}
+            onClick={() => showToast('只读模式：批量回复不会提交到美团')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 3L3 10.5l7 2.5 2.5 7z" />
@@ -109,8 +123,8 @@ export function ReviewsPage() {
                   onChange={setTab}
                   ariaLabel="评价状态"
                   tabs={[
-                    { value: 'pending', label: `待回复 ${reviewsPending.length}` },
-                    { value: 'replied', label: `已回复 ${RATING_SUMMARY.replied}` },
+                    { value: 'pending', label: `待回复 ${pendingCount}` },
+                    { value: 'replied', label: `已回复 ${summary.replied}` },
                   ]}
                 />
               </div>
@@ -120,7 +134,7 @@ export function ReviewsPage() {
                   <span className="ms-toolbar__count">
                     {tab === 'pending'
                       ? '按时间倒序 · 超 24 小时会在店铺页降权'
-                      : `最近回复 ${reviewsReplied.length} 条 · 总体回复率 ${replyRate}%`}
+                      : `最近回复 ${data.items.length} 条 · 总体回复率 ${replyRate}%`}
                   </span>
                   <select
                     className="ts-select ms-select-sm"
@@ -129,22 +143,22 @@ export function ReviewsPage() {
                     onChange={(event) => setStoreFilter(event.target.value)}
                   >
                     <option value={ALL_STORES}>{ALL_STORES}</option>
-                    {stores.map((store) => (
-                      <option key={store.id} value={store.name}>
-                        {store.name}
+                    {storeOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {filtered.length === 0 ? (
+                {data.items.length === 0 ? (
                   <p className="ms-empty">
                     {tab === 'pending'
                       ? `${storeFilter === ALL_STORES ? '所有门店' : storeFilter}没有待回复的评价`
                       : `${storeFilter === ALL_STORES ? '所有门店' : storeFilter}暂无已回复评价`}
                   </p>
                 ) : (
-                  filtered.map((review) => (
+                  data.items.map((review) => (
                     <article className="ms-review" key={review.id}>
                       <div className="ms-review__head">
                         <Stars rating={review.rating} />
@@ -186,20 +200,23 @@ export function ReviewsPage() {
               <div className="ms-card__head">
                 <div>
                   <h2 className="ms-card__title">口碑概览</h2>
-                  <p className="ms-card__meta">近 30 天 · 5 店合并</p>
+                  <p className="ms-card__meta">
+                    近 30 天 · 5 店合并
+                    <DataStamp updatedAt={data.updatedAt} />
+                  </p>
                 </div>
               </div>
               <div className="ms-card__body">
                 <div className="ms-score">
-                  <span className="ms-score__value">{RATING_SUMMARY.score}</span>
+                  <span className="ms-score__value">{summary.score}</span>
                   <span className="ms-score__meta">
-                    {RATING_SUMMARY.total} 条评价
+                    {summary.total} 条评价
                     <br />
-                    差评 {RATING_SUMMARY.bad} 条 · 回复率 {replyRate}%
+                    差评 {summary.bad} 条 · 回复率 {replyRate}%
                   </span>
                 </div>
                 <div className="ms-dist">
-                  {RATING_DIST.map((item) => (
+                  {data.dist.map((item) => (
                     <div
                       className={item.star <= 2 ? 'ms-dist__row ms-dist__row--low' : 'ms-dist__row'}
                       key={item.star}
@@ -222,12 +239,12 @@ export function ReviewsPage() {
               <div className="ms-card__head">
                 <div>
                   <h2 className="ms-card__title">差评归因</h2>
-                  <p className="ms-card__meta">{RATING_SUMMARY.bad} 条 · 近 30 天</p>
+                  <p className="ms-card__meta">{summary.bad} 条 · 近 30 天</p>
                 </div>
               </div>
               <div className="ms-card__body">
                 <div className="ms-reasons">
-                  {REVIEW_REASONS.map((reason) => (
+                  {data.reasons.map((reason) => (
                     <div className="ms-reason" key={reason.label}>
                       <span className="ms-reason__label">{reason.label}</span>
                       <span className="ms-reason__track">
@@ -287,7 +304,7 @@ export function ReviewsPage() {
 
         <p className="ms-foot">
           <span>回复会公开显示在门店页，发布后不可删除，只能追评。</span>
-          <span>示例数据</span>
+          <span>{data.updatedAt ? '数据来自美团经营宝' : '示例数据'}</span>
         </p>
       </div>
 
@@ -301,7 +318,7 @@ export function ReviewsPage() {
               type="button"
               className="ts-btn ts-btn--secondary"
               onClick={() => {
-                showToast('草稿已保存到本机（演示）')
+                showToast('只读模式：草稿已保存到本机')
                 closeReply()
               }}
             >
@@ -348,7 +365,7 @@ export function ReviewsPage() {
                 placeholder="写清发生了什么、我们怎么改，不用道歉套话。"
               />
             </label>
-            <p className="ms-hint">回复会公开显示在门店页；演示界面不会真的发布。</p>
+            <p className="ms-hint">回复会公开显示在门店页；当前为只读模式，不会真的发布。</p>
           </>
         )}
       </Drawer>

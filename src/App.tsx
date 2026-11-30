@@ -1,21 +1,20 @@
-import type { ReactNode } from 'react'
-import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { useCallback, useState } from 'react'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Toast } from './components/Toast'
+import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { ToastProvider, useToast } from './store/ToastStore'
+import { api } from './data/api'
+import { ApiError } from './data/client'
+import { useReviews, useSchedule, useStores } from './data/hooks'
+import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ReviewsPage } from './pages/ReviewsPage'
 import { SchedulePage } from './pages/SchedulePage'
 import { StoresPage } from './pages/StoresPage'
-import { AppProvider, useApp } from './store/AppStore'
 
-interface NavItem {
-  key: string
-  to: string
-  label: string
-  icon: ReactNode
-}
-
-const NAV: NavItem[] = [
+const NAV = [
   {
     key: 'overview',
     to: '/overview',
@@ -65,87 +64,225 @@ const NAV: NavItem[] = [
   },
 ]
 
-function Shell() {
-  const { stores, reviewsPending, pendingTotal, toast } = useApp()
-  const { pathname } = useLocation()
-  const pageKey = pathname.split('/')[1] || 'overview'
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
 
-  const count = (key: string) => {
-    if (key === 'stores') return <span className="ms-nav__count">{stores.length}</span>
-    if (key === 'schedule' && pendingTotal > 0) {
-      return <span className="ms-nav__count ms-nav__count--alert">{pendingTotal}</span>
-    }
-    if (key === 'reviews' && reviewsPending.length > 0) {
-      return <span className="ms-nav__count ms-nav__count--alert">{reviewsPending.length}</span>
-    }
-    return null
-  }
+function BootScreen({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="boot">
+      <span className="boot__logo">管理系统</span>
+      <p className="boot__title">{title}</p>
+      {hint ? <p className="boot__hint">{hint}</p> : null}
+    </div>
+  )
+}
+
+function ServiceDown({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="boot">
+      <span className="boot__logo">管理系统</span>
+      <p className="boot__title">数据服务未启动</p>
+      <p className="boot__hint">{message}</p>
+      <pre className="boot__code">pnpm api</pre>
+      <button type="button" className="ts-btn ts-btn--primary" onClick={onRetry}>
+        重新连接
+      </button>
+    </div>
+  )
+}
+
+function Root() {
+  const { session, meta, loading, offline, refresh } = useAuth()
+  const [showLogin, setShowLogin] = useState(false)
+
+  if (loading) return <BootScreen title="正在连接数据服务…" />
+  if (offline) return <ServiceDown message={offline.message} onRetry={refresh} />
+
+  const expired = session?.status === 'expired'
+  if (!session?.loggedIn && !expired) return <LoginPage />
 
   return (
-    <div className="ms-app">
-      <aside className="ms-side">
-        <div className="ms-brand">
-          <span className="ms-brand__name">管理系统</span>
-          <span className="ms-brand__meta">美团 · 口腔 · 5 店</span>
-        </div>
+    <>
+      <Shell
+        expired={Boolean(expired)}
+        onReauth={() => setShowLogin(true)}
+        sourceLabel={meta?.dataSource === 'merchant-web' ? '美团经营宝' : '演示数据（mock）'}
+      />
+      {showLogin ? (
+        <LoginPage
+          variant="overlay"
+          onDone={() => {
+            setShowLogin(false)
+            refresh()
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
 
-        <nav className="ms-nav" aria-label="主导航">
-          {NAV.map((item) => (
-            <NavLink
-              key={item.key}
-              to={item.to}
-              className={({ isActive }) =>
-                isActive ? 'ms-nav__item ms-nav__item--active' : 'ms-nav__item'
-              }
-            >
-              <svg
-                className="ts-icon"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+interface ShellProps {
+  expired: boolean
+  onReauth: () => void
+  sourceLabel: string
+}
+
+function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
+  const { pathname } = useLocation()
+  const pageKey = pathname.split('/')[1] || 'overview'
+  const { toast, showToast } = useToast()
+  const { meta } = useAuth()
+  const stores = useStores()
+  const schedule = useSchedule(0)
+  const reviews = useReviews('pending')
+  const queryClient = useQueryClient()
+  const [syncing, setSyncing] = useState(false)
+
+  const counts: Record<string, number> = {
+    stores: stores.data?.items.length ?? 0,
+    schedule: schedule.data?.pendingTotal ?? 0,
+    reviews: reviews.data?.items.length ?? 0,
+  }
+
+  const lastSync = meta?.lastSync
+    ? Object.values(meta.lastSync).sort().at(-1)
+    : undefined
+  const lastSyncLabel = lastSync
+    ? new Date(lastSync).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : '—'
+
+  const runSync = useCallback(async () => {
+    if (syncing || expired) return
+    setSyncing(true)
+    try {
+      const started = await api.sync()
+      let current = started
+      for (let i = 0; i < 60 && current.status === 'running'; i += 1) {
+        await sleep(500)
+        current = await api.syncRun(current.runId)
+      }
+      if (current.status === 'failed') {
+        const firstError = current.modules.find((item) => item.error)?.error
+        showToast(firstError ?? '同步失败，请查看同步记录')
+      } else {
+        showToast('已同步最新数据')
+      }
+      await queryClient.invalidateQueries()
+    } catch (error) {
+      showToast(error instanceof ApiError ? error.message : '同步失败')
+    } finally {
+      setSyncing(false)
+    }
+  }, [expired, queryClient, showToast, syncing])
+
+  return (
+    <>
+      <div className="ms-app">
+        <aside className="ms-side">
+          <div className="ms-brand">
+            <span className="ms-brand__name">管理系统</span>
+            <span className="ms-brand__meta">美团 · 口腔 · 5 店</span>
+          </div>
+
+          <nav className="ms-nav" aria-label="主导航">
+            {NAV.map((item) => (
+              <NavLink
+                key={item.key}
+                to={item.to}
+                className={({ isActive }) =>
+                  isActive ? 'ms-nav__item ms-nav__item--active' : 'ms-nav__item'
+                }
               >
-                {item.icon}
-              </svg>
-              <span>{item.label}</span>
-              {count(item.key)}
-            </NavLink>
-          ))}
-        </nav>
+                <svg
+                  className="ts-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {item.icon}
+                </svg>
+                <span>{item.label}</span>
+                {counts[item.key] ? (
+                  <span
+                    className={
+                      item.key === 'schedule' || item.key === 'reviews'
+                        ? 'ms-nav__count ms-nav__count--alert'
+                        : 'ms-nav__count'
+                    }
+                  >
+                    {counts[item.key]}
+                  </span>
+                ) : null}
+              </NavLink>
+            ))}
+          </nav>
 
-        <div className="ms-side__foot">
-          <span className="ms-sync">
-            <span className="ms-dot" />
-            5 家门店已同步 · 17:30
-          </span>
-          <span>演示数据，未连接美团开放平台</span>
-        </div>
-      </aside>
+          <div className="ms-side__foot">
+            <span className="ms-sync">
+              <span className={expired ? 'ms-dot ms-dot--off' : 'ms-dot'} />
+              {sourceLabel} · 同步 {lastSyncLabel}
+            </span>
+            <span className="ms-side__hint">
+              {expired ? '登录已失效，数据停在最后一次同步' : `账号 ${meta?.session.account?.name ?? '—'} · 登录态已常驻`}
+            </span>
+            <div className="ms-side__actions">
+              <button
+                type="button"
+                className="ts-btn ts-btn--sm ts-btn--secondary"
+                onClick={() => void runSync()}
+                disabled={syncing || expired}
+              >
+                {syncing ? '同步中…' : '立即同步'}
+              </button>
+              <button
+                type="button"
+                className="ts-btn ts-btn--sm ts-btn--ghost"
+                onClick={() => {
+                  void api.logout().then(() => window.location.reload())
+                }}
+              >
+                退出登录
+              </button>
+            </div>
+          </div>
+        </aside>
 
-      <main className={`ms-main ms-page ms-page--${pageKey}`}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<OverviewPage />} />
-          <Route path="/stores" element={<StoresPage />} />
-          <Route path="/schedule" element={<SchedulePage />} />
-          <Route path="/reviews" element={<ReviewsPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="*" element={<Navigate to="/overview" replace />} />
-        </Routes>
-      </main>
+        <main className={`ms-main ms-page ms-page--${pageKey}`}>
+          {expired ? (
+            <div className="ms-reauth">
+              <span>经营宝登录已失效，当前显示最后一次同步的数据。</span>
+              <button type="button" className="ts-btn ts-btn--sm ts-btn--primary" onClick={onReauth}>
+                重新登录
+              </button>
+            </div>
+          ) : null}
 
-      <Toast message={toast} />
-    </div>
+          <Routes>
+            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/overview" element={<OverviewPage />} />
+            <Route path="/stores" element={<StoresPage />} />
+            <Route path="/schedule" element={<SchedulePage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="*" element={<Navigate to="/overview" replace />} />
+          </Routes>
+        </main>
+
+        <Toast message={toast} />
+      </div>
+    </>
   )
 }
 
 export function App() {
   return (
-    <AppProvider>
-      <Shell />
-    </AppProvider>
+    <AuthProvider>
+      <ToastProvider>
+        <Root />
+      </ToastProvider>
+    </AuthProvider>
   )
 }

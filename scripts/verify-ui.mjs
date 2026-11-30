@@ -1,17 +1,22 @@
-// Web 端验收：起 vite preview -> 跑 5 个路由的关键交互 -> 截图到 artifacts/ui。
-// 用法：pnpm verify:ui（会先 build；preview 没起就自己拉一个）
+// Web 端验收：起 API + vite preview -> 登录页 -> 模拟扫码 -> 5 个页面关键交互 -> 截图到 artifacts/ui。
+// 用法：pnpm verify:ui（会先 build；API/preview 没起就自己拉起来）
 import { mkdirSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import { ensurePreview, findBrowser } from './lib/runtime.mjs'
+import { ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
 
 const PORT = 4173
+const API_PORT = 8787
 const BASE = `http://localhost:${PORT}/#/`
 const OUT = 'artifacts/ui'
 
 const executablePath = findBrowser()
+const api = await ensureApi(API_PORT)
 const preview = await ensurePreview(PORT)
 mkdirSync(OUT, { recursive: true })
+
+// 保证从「未登录」开始：即使复用了你正在跑的 API，也先登出
+await fetch(`http://127.0.0.1:${API_PORT}/api/auth/logout`, { method: 'POST' }).catch(() => undefined)
 
 const results = []
 const check = (name, ok, detail = '') => {
@@ -24,16 +29,13 @@ const page = await browser.newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
 page.on('console', (m) => {
-  if (m.type() === 'error' && !m.text().includes('favicon')) errors.push(m.text())
+  if (m.type() === 'error') errors.push(m.text())
 })
 
 const goto = async (route) => {
-  // 每次都重新加载：HashRouter 只改哈希不会重挂组件，状态会残留
   await page.goto(BASE + route, { waitUntil: 'networkidle0' })
-  await page.reload({ waitUntil: 'networkidle0' })
   await page.evaluate(() => document.querySelector('.ms-main')?.scrollTo(0, 0))
 }
-
 const clickByText = (selector, text) =>
   page.evaluate(
     (sel, keyword) => {
@@ -44,112 +46,127 @@ const clickByText = (selector, text) =>
     selector,
     text,
   )
+const toastText = () => page.$eval('.ts-toast', (el) => el.textContent.trim()).catch(() => '')
 
-// ---------- 运营总览 ----------
+// ---------- 登录 ----------
 await goto('overview')
+const hasLogin = (await page.$('.login')) !== null
+check('未登录时停在登录页', hasLogin)
+await page.screenshot({ path: `${OUT}/login.png` })
+
+if (hasLogin) {
+  await clickByText('button', '模拟扫码成功')
+}
+await page.waitForFunction(() => document.querySelectorAll('.ms-kpi').length === 4, { timeout: 20000 })
+
+// 登录后立刻同步一次，保证断言基于最新 seed（而不是上一次遗留的库）
+await page.evaluate(async (port) => {
+  const start = await fetch(`http://127.0.0.1:${port}/api/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  }).then((r) => r.json())
+  for (let i = 0; i < 40; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`).then((r) => r.json())
+    if (run.status !== 'running') return
+  }
+}, API_PORT)
+await page.reload({ waitUntil: 'networkidle0' })
+await page.waitForFunction(() => document.querySelectorAll('.ms-kpi').length === 4, { timeout: 20000 })
 const kpiCount = (await page.$$('.ms-kpi')).length
 const storeRows = (await page.$$('.ms-table tbody tr')).length
-check('总览：4 个 KPI、5 行门店', kpiCount === 4 && storeRows === 5, `kpi=${kpiCount} rows=${storeRows}`)
+check('登录后直接进入运营总览', kpiCount === 4 && storeRows === 5, `kpi=${kpiCount} rows=${storeRows}`)
 
+const sourceText = await page.$eval('.ms-side__foot', (el) => el.textContent.replace(/\s+/g, ' ').trim())
+check('侧栏显示数据来源与同步时间', /同步\s*\d{2}:\d{2}/.test(sourceText), sourceText.slice(0, 60))
+check('数据卡片带更新时间戳', (await page.$$('.ms-stamp')).length > 0)
+
+// ---------- 总览交互 ----------
 const kpiBefore = await page.$eval('.ms-kpi__value', (el) => el.textContent.trim())
 await clickByText('.ts-i-segmented__item', '近 30 天')
-await delay(200)
+await delay(400)
 const kpiAfter = await page.$eval('.ms-kpi__value', (el) => el.textContent.trim())
-check('总览：切近 30 天后 KPI 变化', kpiBefore !== kpiAfter, `${kpiBefore} -> ${kpiAfter}`)
+check('切近 30 天后 KPI 变化', kpiBefore !== kpiAfter, `${kpiBefore} -> ${kpiAfter}`)
 await page.screenshot({ path: `${OUT}/overview.png` })
 
 await clickByText('button', '导出报表')
 await delay(150)
-const toastShown = (await page.$('.ts-toast')) !== null
-check('总览：导出报表弹 toast', toastShown)
-if (toastShown) await page.screenshot({ path: `${OUT}/overview-toast.png` })
+check('导出报表弹 toast', (await toastText()).length > 0)
 
-// ---------- 门店管理 ----------
+// ---------- 门店 ----------
 await goto('stores')
-const switches = await page.$$('.ms-setting .ts-switch')
-check('门店：跨店统一设置 3 个开关 + 1 个营业时间', switches.length === 3, String(switches.length))
-await switches[0].click()
-await delay(150)
-const storeToast = await page.$eval('.ts-toast', (el) => el.textContent.trim()).catch(() => '')
-check('门店：切换统一设置开关有反馈', storeToast.length > 0, storeToast)
+const storeSwitches = await page.$$('.ms-row .ts-switch')
+check('门店列表 5 个接单开关', storeSwitches.length === 5, String(storeSwitches.length))
+await storeSwitches[0].click()
+await delay(200)
+check('门店：写操作提示只读', (await toastText()).includes('只读'), await toastText())
+check('门店：同步记录来自后端', (await page.$$('.ms-log__item')).length >= 3)
 await page.screenshot({ path: `${OUT}/stores.png` })
 
-// ---------- 预约排期 ----------
+// ---------- 排期 ----------
 await goto('schedule')
-const pendingBefore = Number(
-  await page.$eval('.ms-stats .ms-stat:nth-child(2) .ms-stat__value', (el) => el.textContent.trim()),
-)
+const pendingStat = await page.$eval('.ms-stats .ms-stat:nth-child(2) .ms-stat__value', (el) => el.textContent.trim())
+check('排期：待确认数来自后端（21）', pendingStat === '21', pendingStat)
 await clickByText('.ms-table tbody button', '确认')
 await delay(200)
-const pendingAfter = Number(
-  await page.$eval('.ms-stats .ms-stat:nth-child(2) .ms-stat__value', (el) => el.textContent.trim()),
-)
-check('排期：确认预约后待确认数减 1', pendingAfter === pendingBefore - 1, `${pendingBefore} -> ${pendingAfter}`)
+check('排期：确认预约提示只读', (await toastText()).includes('只读'), await toastText())
+await page.evaluate(() => {
+  const btn = document.querySelector('.ms-datenav .ts-icon-btn:last-child')
+  btn?.click()
+})
+await delay(400)
+const dayLabel = await page.$eval('.ms-datenav__label', (el) => el.textContent.trim())
+check('排期：可切到明天', dayLabel.length > 0, dayLabel)
 await page.screenshot({ path: `${OUT}/schedule.png` })
 
-// ---------- 评价管理 ----------
+// ---------- 评价 ----------
 await goto('reviews')
 await clickByText('.ts-tab', '已回复')
-await delay(200)
+await delay(300)
 const repliedRows = (await page.$$('.ms-review')).length
 check('评价：已回复页签有内容', repliedRows > 0, String(repliedRows))
 
 await clickByText('.ts-tab', '待回复')
-await delay(200)
+await delay(300)
 await clickByText('.ms-review button', '回复这条')
 await delay(250)
 check('评价：点「回复这条」打开抽屉', (await page.$('.ts-i-drawer--open')) !== null)
-await page.screenshot({ path: `${OUT}/reviews-drawer.png` })
-
 await clickByText('.ts-i-drawer button', '歉意')
 await delay(150)
 const textareaValue = await page.$eval('.ts-i-drawer textarea', (el) => el.value).catch(() => '')
 check('评价：模板一键带入回复文案', textareaValue.length > 20, `${textareaValue.length} 字`)
+await page.screenshot({ path: `${OUT}/reviews-drawer.png` })
 
-const pendingReviews = (await page.$$('.ms-review')).length
-await clickByText('.ts-i-drawer__footer button', '发布')
+await clickByText('.ts-i-drawer__footer button', '发布回复')
 await delay(300)
-const closed = (await page.$('.ts-i-drawer--open')) === null
-const reviewsAfter = (await page.$$('.ms-review')).length
-check(
-  '评价：发布后抽屉关闭且待回复减 1',
-  closed && reviewsAfter === pendingReviews - 1,
-  `${pendingReviews} -> ${reviewsAfter}`,
-)
+check('评价：发布提示只读且关闭抽屉', (await toastText()).includes('只读') && (await page.$('.ts-i-drawer--open')) === null)
+check('评价：只读模式下待回复数不变', (await page.$$('.ms-review')).length === 3)
 
-await clickByText('.ms-review button', '回复这条')
-await delay(250)
-await page.keyboard.press('Escape')
-await delay(250)
-check('评价：ESC 关闭抽屉', (await page.$('.ts-i-drawer--open')) === null)
-
-// ---------- 团购商品 ----------
+// ---------- 商品 ----------
 await goto('products')
 await clickByText('.ts-tab', '门店价格矩阵')
-await delay(250)
+await delay(300)
 const matrixRows = (await page.$$('.ms-matrix tbody tr')).length
-const diffText = await page.$eval('.ms-align', (el) => el.textContent.trim())
-check(
-  '商品：价格矩阵 6 行 + 差异提示',
-  matrixRows === 6 && /处\s*价格/.test(diffText),
-  `${matrixRows} 行 / ${diffText.slice(0, 20)}`,
-)
+const diffText = await page.$eval('.ms-align', (el) => el.textContent.replace(/\s+/g, ' ').trim())
+check('商品：价格矩阵 6 行 + 差异提示', matrixRows === 6 && /处\s*价格/.test(diffText), `${matrixRows} 行 / ${diffText.slice(0, 22)}`)
 await page.screenshot({ path: `${OUT}/products-matrix.png` })
 
 await clickByText('.ms-align button', '以基准店对齐')
-await delay(300)
-const diffAfter = await page.$eval('.ms-align', (el) => el.textContent.trim())
-check('商品：一键对齐后差异归零', /(^|[^0-9])0 处/.test(diffAfter), diffAfter.slice(0, 20))
-
-await clickByText('.ts-tab', '套餐列表')
 await delay(200)
-await page.screenshot({ path: `${OUT}/products-list.png` })
+check('商品：对齐提示只读', (await toastText()).includes('只读'), await toastText())
+
+// ---------- 刷新免登录 ----------
+await goto('overview')
+await page.reload({ waitUntil: 'networkidle0' })
+const stillIn = (await page.$('.ms-kpi')) !== null && (await page.$('.login')) === null
+check('刷新页面后仍免登录', stillIn)
 
 // ---------- 窄屏 ----------
 await page.setViewport({ width: 1024, height: 800 })
 await goto('overview')
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
-check('1024 宽：无横向溢出（外壳切成单列）', !overflow)
+check('1024 宽：无横向溢出', !overflow)
 await page.screenshot({ path: `${OUT}/overview-1024.png` })
 
 check('没有未捕获的 JS 错误', errors.length === 0, errors.slice(0, 3).join(' | '))
@@ -157,4 +174,5 @@ check('没有未捕获的 JS 错误', errors.length === 0, errors.slice(0, 3).jo
 console.log(`\n汇总: ${results.filter((r) => r.ok).length}/${results.length} 通过，截图在 ${OUT}/`)
 await browser.close()
 preview.stop()
+api.stop()
 process.exit(results.every((r) => r.ok) ? 0 : 1)

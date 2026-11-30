@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import { ensurePreview, findBrowser } from './lib/runtime.mjs'
+import { ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
 
 const PORT = 4173
 const APP = process.env.APP_URL ?? `http://localhost:${PORT}/#/`
@@ -21,7 +21,42 @@ if (!existsSync(protoDir)) {
 }
 
 const executablePath = findBrowser()
+const api = await ensureApi(8787)
 const preview = await ensurePreview(PORT)
+
+// 设计比对需要「已登录 + 最新数据」：mock 数据源下自动走一遍登录 + 同步
+const API_BASE = process.env.API_URL ?? 'http://127.0.0.1:8787'
+const post = (path, body = {}) =>
+  fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+try {
+  const health = await fetch(`${API_BASE}/api/health`).then((r) => r.json())
+  const session = await fetch(`${API_BASE}/api/auth/session`).then((r) => r.json())
+  if (!session.loggedIn) {
+    if (health.dataSource === 'mock') {
+      const qr = await (await post('/api/auth/qr')).json()
+      await post(`/api/auth/qr/${qr.challengeId}/confirm`)
+      await fetch(`${API_BASE}/api/auth/qr/${qr.challengeId}`)
+    } else {
+      console.log('⚠️ 经营宝真实数据源未登录，跳过设计比对（先在界面里登录一次）')
+      preview.stop()
+      api.stop()
+      process.exit(0)
+    }
+  }
+  const run = await (await post('/api/sync')).json()
+  for (let i = 0; i < 60; i += 1) {
+    const current = await fetch(`${API_BASE}/api/sync/${run.runId}`).then((r) => r.json())
+    if (current.status !== 'running') break
+    await delay(300)
+  }
+} catch (error) {
+  console.log('⚠️ 无法连接 API，设计比对可能因未登录而失败：', error instanceof Error ? error.message : error)
+}
 
 // 收集「叶子文本」元素的位置：自身直接带文字，且没有带文字的子元素
 const collect = () => {
@@ -96,7 +131,8 @@ for (const page of targets) {
     const dx = Math.round((a.x - p.x) * 10) / 10
     const dy = Math.round((a.y - p.y) * 10) / 10
     const dw = Math.round((a.w - p.w) * 10) / 10
-    if (Math.abs(dx) > THRESHOLD || Math.abs(dy) > THRESHOLD || Math.abs(dw) > THRESHOLD * 2) {
+    // 只把「位置」当成还原度信号：宽度会被动态内容（日期、更新时间戳）拉长，属正常
+    if (Math.abs(dx) > THRESHOLD || Math.abs(dy) > THRESHOLD) {
       diffs.push({ text, dx, dy, dw, p, a })
     }
   }
@@ -122,4 +158,5 @@ console.log(`\n合计偏移超阈值元素：${total}`)
 
 await browser.close()
 preview.stop()
+api.stop()
 process.exit(total === 0 ? 0 : 1)

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Segmented } from '../components/Segmented'
-import { KPIS, PRODUCTS, RANGE_META } from '../data/mock'
+import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
+import { TrendChart } from '../components/TrendChart'
+import { useOverview, useProducts, useReviews, useSchedule } from '../data/hooks'
 import type { RangeKey } from '../data/types'
-import { useApp } from '../store/AppStore'
+import { useToast } from '../store/ToastStore'
 
 const RANGE_OPTIONS: ReadonlyArray<{ value: RangeKey; label: string }> = [
   { value: 'today', label: '今日' },
@@ -11,12 +13,7 @@ const RANGE_OPTIONS: ReadonlyArray<{ value: RangeKey; label: string }> = [
   { value: '30d', label: '近 30 天' },
 ]
 
-/** 门店明细只有近 7 天口径，其余范围按 KPI 总额等比折算（演示数据，避免「切了范围数字不动」） */
-const RANGE_SCALE: Record<RangeKey, number> = {
-  today: 32_180 / 218_240,
-  '7d': 1,
-  '30d': 892_460 / 218_240,
-}
+const RANGE_LABEL: Record<RangeKey, string> = { today: '今日', '7d': '近 7 天', '30d': '近 30 天' }
 
 const yuan = (value: number) => `¥${Math.round(value).toLocaleString('zh-CN')}`
 
@@ -25,48 +22,57 @@ const CHEVRON_RIGHT = <path d="M9 6l6 6-6 6" />
 const ARROW_RIGHT = <path d="M4 12h16M14 6l6 6-6 6" />
 
 export function OverviewPage() {
-  const { stores, reviewsPending, pendingTotal, showToast } = useApp()
+  const { showToast } = useToast()
   const [range, setRange] = useState<RangeKey>('7d')
+  const overview = useOverview(range)
+  const products = useProducts()
+  const reviews = useReviews('pending')
+  const schedule = useSchedule(0)
 
-  const kpis = KPIS[range]
-  const meta = RANGE_META[range]
-  const scale = RANGE_SCALE[range]
-  const expiring = stores.filter((store) => store.authExpiringSoon).length
-  const lowStock = PRODUCTS.filter((item) => item.status === 'low').length
+  const data = overview.data
+  const stores = data?.stores ?? []
 
   const rows = useMemo(() => {
-    const scaled = stores.map((store) => ({
-      ...store,
-      revenue: store.revenue * scale,
-      exposure: store.exposure * scale,
-      visits: store.visits * scale,
-    }))
-    const maxRevenue = Math.max(...scaled.map((store) => store.revenue))
-    return scaled.map((store, index) => ({
+    const maxRevenue = Math.max(1, ...stores.map((store) => store.revenue))
+    return stores.map((store, index) => ({
       ...store,
       rank: String(index + 1).padStart(2, '0'),
       width: Math.round((store.revenue / maxRevenue) * 100),
     }))
-  }, [stores, scale])
+  }, [stores])
 
-  const totals = rows.reduce(
-    (acc, store) => ({
-      revenue: acc.revenue + store.revenue,
-      exposure: acc.exposure + store.exposure,
-      visits: acc.visits + store.visits,
-      rating: acc.rating + store.rating,
-    }),
-    { revenue: 0, exposure: 0, visits: 0, rating: 0 },
+  const totals = useMemo(
+    () =>
+      rows.reduce(
+        (acc, store) => ({
+          revenue: acc.revenue + store.revenue,
+          exposure: acc.exposure + store.exposure,
+          visits: acc.visits + store.visits,
+          rating: acc.rating + store.rating,
+        }),
+        { revenue: 0, exposure: 0, visits: 0, rating: 0 },
+      ),
+    [rows],
   )
 
-  const todoTotal = reviewsPending.length + pendingTotal + lowStock + expiring
+  if (overview.isLoading) return <PageSkeleton rows={4} />
+  if (overview.isError || !data) {
+    return <PageError error={overview.error} onRetry={() => void overview.refetch()} />
+  }
+
+  const expiring = stores.filter((store) => store.authExpiringSoon).length
+  const lowStock = products.data?.items.filter((item) => item.status === 'low').length ?? 0
+  const pendingTotal = schedule.data?.pendingTotal ?? 0
+  const reviewsPending = reviews.data?.items.length ?? 0
+  const todoTotal = reviewsPending + pendingTotal + lowStock + expiring
+  const label = RANGE_LABEL[range]
 
   return (
     <>
       <div className="ms-top">
         <div>
           <h1 className="ms-title">运营总览</h1>
-          <p className="ms-sub">{meta.sub}</p>
+          <p className="ms-sub">{data.sub}</p>
         </div>
         <div className="ms-top__actions">
           <Segmented<RangeKey>
@@ -78,7 +84,7 @@ export function OverviewPage() {
           <button
             type="button"
             className="ts-btn ts-btn--secondary"
-            onClick={() => showToast(`${meta.label}报表已生成（演示环境不落盘）`)}
+            onClick={() => showToast(`${label}报表已生成（只读模式，不落盘）`)}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 4v11M7 10l5 5 5-5" />
@@ -91,7 +97,7 @@ export function OverviewPage() {
 
       <div className="ms-body">
         <section className="ms-kpis" aria-label="核心指标">
-          {kpis.map((kpi) => (
+          {data.kpis.map((kpi) => (
             <div className="ms-kpi" key={kpi.label}>
               <span className="ms-kpi__label">{kpi.label}</span>
               <strong className="ms-kpi__value">
@@ -117,45 +123,14 @@ export function OverviewPage() {
               <div>
                 <h2 className="ms-card__title">核销额趋势</h2>
                 <p className="ms-card__meta">
-                  近 14 天 · 5 店合计
+                  近 {data.trend.points.length || 14} 天 · 5 店合计
+                  <DataStamp updatedAt={data.updatedAt} stale={data.partial} />
                 </p>
               </div>
               <div className="ms-legend"><span><i className="ms-key" />周末</span></div>
             </div>
             <div className="ms-card__body">
-              <div className="ms-chart-wrap">
-                <svg className="ms-chart" viewBox="0 0 720 210" role="img" aria-label="近 14 天 5 店合计核销额折线图：周末明显高于工作日，今日 3.13 万元">
-                  <defs>
-                    <linearGradient id="ms-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0" stopColor="var(--ts-color-action-primary)" stopOpacity="0.16" />
-                      <stop offset="1" stopColor="var(--ts-color-action-primary)" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <rect x="232" y="10" width="92" height="166" fill="var(--ts-color-bg-sunken)" />
-                  <rect x="596" y="10" width="92" height="166" fill="var(--ts-color-bg-sunken)" />
-                  <g stroke="var(--ts-color-border-subtle)" strokeWidth="1">
-                    <line x1="44" y1="164" x2="720" y2="164" />
-                    <line x1="44" y1="107" x2="720" y2="107" />
-                    <line x1="44" y1="49" x2="720" y2="49" />
-                  </g>
-                  <g fill="var(--ts-color-text-muted)" fontFamily="var(--ts-font-mono)" fontSize="10" textAnchor="end">
-                    <text x="36" y="168">25k</text>
-                    <text x="36" y="111">30k</text>
-                    <text x="36" y="53">35k</text>
-                  </g>
-                  <path d="M44 137 L96 144 L148 129 L200 111 L252 58 L304 48 L356 131 L408 134 L460 123 L512 109 L564 102 L616 50 L668 42 L720 92 L720 164 L44 164 Z" fill="url(#ms-fill)" />
-                  <path d="M44 137 L96 144 L148 129 L200 111 L252 58 L304 48 L356 131 L408 134 L460 123 L512 109 L564 102 L616 50 L668 42 L720 92" fill="none" stroke="var(--ts-color-action-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <circle cx="720" cy="92" r="3.5" fill="var(--ts-color-action-primary)" />
-                  <text x="714" y="80" textAnchor="end" fontFamily="var(--ts-font-mono)" fontSize="10" fill="var(--ts-color-text-primary)">31.3k</text>
-                  <g fill="var(--ts-color-text-muted)" fontFamily="var(--ts-font-mono)" fontSize="10">
-                    <text x="44" y="196">11/17</text>
-                    <text x="200" y="196">11/20</text>
-                    <text x="356" y="196">11/23</text>
-                    <text x="512" y="196">11/26</text>
-                    <text x="716" y="196" textAnchor="end" fill="var(--ts-color-text-primary)">今日</text>
-                  </g>
-                </svg>
-              </div>
+              <TrendChart series={data.trend} />
               <p className="ms-insight">
                 周末日均 <span className="ms-num">¥35,250</span>，比工作日高 22%；南山与福田贡献了近 7 天核销额的 55%。
               </p>
@@ -166,13 +141,13 @@ export function OverviewPage() {
             <div className="ms-card__head">
               <div>
                 <h2 className="ms-card__title">今日待办</h2>
-                <p className="ms-card__meta">共 {todoTotal} 项 · 截至 17:30</p>
+                <p className="ms-card__meta">共 {todoTotal} 项 · 截至 {new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</p>
               </div>
             </div>
             <div className="ms-card__body">
               <div className="ms-todo">
                 <Link className="ms-todo__item" to="/reviews">
-                  <span className="ms-todo__count">{reviewsPending.length}</span>
+                  <span className="ms-todo__count">{reviewsPending}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">差评待回复</span>
                     <span className="ms-todo__hint">均在 24 小时内 · 影响门店分</span>
@@ -228,7 +203,7 @@ export function OverviewPage() {
           <div className="ms-card__head">
             <div>
               <h2 className="ms-card__title">门店表现</h2>
-              <p className="ms-card__meta">{meta.label} · 按核销额排序</p>
+              <p className="ms-card__meta">{label} · 按核销额排序</p>
             </div>
             <Link className="ms-link" to="/stores">
               门店管理
@@ -239,7 +214,7 @@ export function OverviewPage() {
           </div>
           <div className="ms-card__body ms-card__body--flush ms-scroll">
             <table className="ms-table">
-              <caption className="ms-sr">{meta.label} 5 家门店的曝光、点击率、到店、核销额与环比</caption>
+              <caption className="ms-sr">{label} 5 家门店的曝光、点击率、到店、核销额与环比</caption>
               <thead>
                 <tr>
                   <th scope="col">门店</th>
@@ -285,7 +260,7 @@ export function OverviewPage() {
               <tfoot>
                 <tr className="ms-total">
                   <td>5 店合计</td>
-                  <td className="r ms-num">{(totals.rating / rows.length).toFixed(2)}</td>
+                  <td className="r ms-num">{(totals.rating / Math.max(1, rows.length)).toFixed(2)}</td>
                   <td className="r ms-num">{Math.round(totals.exposure).toLocaleString('zh-CN')}</td>
                   <td className="r ms-num">5.6%</td>
                   <td className="r ms-num">{Math.round(totals.visits)}</td>
@@ -299,7 +274,7 @@ export function OverviewPage() {
 
         <p className="ms-foot">
           <span>龙华壹城店点击率 3.7%，为 5 店最低，建议检查团购主图与起送价。</span>
-          <span>示例数据</span>
+          <span>{data.partial ? '部分数据未接入' : '数据来自美团经营宝'}</span>
         </p>
       </div>
     </>

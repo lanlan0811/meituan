@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Switch } from '../components/Switch'
-import { countPriceDiffs } from '../data/mock'
-import { useApp } from '../store/AppStore'
+import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
+import { useStores } from '../data/hooks'
+import { runSyncFlow } from '../data/api'
+import { ApiError } from '../data/client'
+import { useToast } from '../store/ToastStore'
 
 const CALENDAR_ICON = (
   <>
@@ -14,13 +17,37 @@ const CALENDAR_ICON = (
 const yuan = (value: number) => `¥${value.toLocaleString('zh-CN')}`
 
 export function StoresPage() {
-  const { stores, accepting, toggleAccepting, showToast, priceRows } = useApp()
-  const [stopEarly, setStopEarly] = useState(true)
-  const [alertBadReview, setAlertBadReview] = useState(true)
-  const [followBase, setFollowBase] = useState(false)
+  const { showToast } = useToast()
+  const storesQuery = useStores()
+  const data = storesQuery.data
+  const [syncing, setSyncing] = useState(false)
 
+  if (storesQuery.isLoading) return <PageSkeleton rows={5} />
+  if (storesQuery.isError || !data) {
+    return <PageError error={storesQuery.error} onRetry={() => void storesQuery.refetch()} />
+  }
+
+  const stores = data.items
+  const settings = data.settings
   const expiringCount = stores.filter((store) => store.authExpiringSoon).length
-  const diffs = countPriceDiffs(priceRows)
+  const diffs = data.priceDiffs
+
+  const syncAll = async () => {
+    if (syncing) return
+    setSyncing(true)
+    try {
+      const run = await runSyncFlow()
+      const failure = run.modules.find((item) => item.error)?.error
+      showToast(run.status === 'failed' ? failure ?? '同步失败' : `${stores.length} 家门店已同步`)
+      await storesQuery.refetch()
+    } catch (error) {
+      showToast(error instanceof ApiError ? error.message : '同步失败')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const readOnly = (what: string) => showToast(`只读模式：${what}不会提交到美团`)
 
   return (
     <>
@@ -28,25 +55,21 @@ export function StoresPage() {
         <div>
           <h1 className="ms-title">门店管理</h1>
           <p className="ms-sub">
-            {stores.length} 家门店 · {expiringCount} 家授权 7 天内到期 · 账号由陈默管理
+            {stores.length} 家门店 · {expiringCount} 家授权 7 天内到期 · 数据来自美团经营宝
           </p>
         </div>
         <div className="ms-top__actions">
-          <button
-            type="button"
-            className="ts-btn ts-btn--secondary"
-            onClick={() => showToast(`${stores.length} 家门店已同步（本地演示，未请求美团）`)}
-          >
+          <button type="button" className="ts-btn ts-btn--secondary" onClick={() => void syncAll()} disabled={syncing}>
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 11a8 8 0 1 0-2.3 5.7" />
               <path d="M20 4v7h-7" />
             </svg>
-            <span>同步全部</span>
+            <span>{syncing ? '同步中…' : '同步全部'}</span>
           </button>
           <button
             type="button"
             className="ts-btn ts-btn--primary"
-            onClick={() => showToast('演示环境：新增门店需先在美团商家后台完成授权')}
+            onClick={() => readOnly('新增门店')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 5v14M5 12h14" />
@@ -84,11 +107,7 @@ export function StoresPage() {
               >
                 查看授权
               </button>
-              <button
-                type="button"
-                className="ts-btn ts-btn--sm ts-btn--ghost"
-                onClick={() => showToast('已静默 24 小时提醒')}
-              >
+              <button type="button" className="ts-btn ts-btn--sm ts-btn--ghost" onClick={() => showToast('已静默 24 小时提醒')}>
                 稍后提醒
               </button>
             </div>
@@ -100,7 +119,10 @@ export function StoresPage() {
             <div className="ms-card__head">
               <div>
                 <h2 className="ms-card__title">门店列表</h2>
-                <p className="ms-card__meta">按近 7 天核销额排序</p>
+                <p className="ms-card__meta">
+                  按近 7 天核销额排序
+                  <DataStamp updatedAt={data.updatedAt} />
+                </p>
               </div>
               <span className="ts-badge ts-badge--success">{stores.length} 家营业中</span>
             </div>
@@ -131,15 +153,11 @@ export function StoresPage() {
                       <span className="ms-lbl">评分</span>
                     </div>
                     <Switch
-                      checked={Boolean(accepting[store.id])}
-                      onChange={() => toggleAccepting(store.id)}
+                      checked={store.accepting}
+                      onChange={() => readOnly('接单开关')}
                       label={`${store.name}接单`}
                     />
-                    <Link
-                      className="ms-icon-link"
-                      to="/schedule"
-                      aria-label={`查看${store.name}排期`}
-                    >
+                    <Link className="ms-icon-link" to="/schedule" aria-label={`查看${store.name}排期`}>
                       <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                         {CALENDAR_ICON}
                       </svg>
@@ -155,7 +173,7 @@ export function StoresPage() {
               <div className="ms-card__head">
                 <div>
                   <h2 className="ms-card__title">跨店统一设置</h2>
-                  <p className="ms-card__meta">改动对 {stores.length} 家门店生效</p>
+                  <p className="ms-card__meta">改动对 {stores.length} 家门店生效 · 只读</p>
                 </div>
               </div>
               <div className="ms-card__body">
@@ -164,19 +182,16 @@ export function StoresPage() {
                     <span className="ms-setting__name">统一营业时间</span>
                     <span className="ms-setting__hint">周一至周日，节假日自动顺延</span>
                   </div>
-                  <span className="ms-setting__value ms-num">09:00 – 20:00</span>
+                  <span className="ms-setting__value ms-num">{settings.businessHours}</span>
                 </div>
                 <div className="ms-setting">
                   <div className="ms-setting__main">
                     <span className="ms-setting__name">提前停止接单</span>
-                    <span className="ms-setting__hint">打烊前 60 分钟不再接收新预约</span>
+                    <span className="ms-setting__hint">打烊前 {settings.cutOffMinutes} 分钟不再接收新预约</span>
                   </div>
                   <Switch
-                    checked={stopEarly}
-                    onChange={(next) => {
-                      setStopEarly(next)
-                      showToast(`提前停止接单已${next ? '开启' : '关闭'}（对 5 家门店生效）`)
-                    }}
+                    checked={settings.cutOffMinutes > 0}
+                    onChange={() => readOnly('提前停止接单')}
                     label="提前停止接单"
                   />
                 </div>
@@ -186,31 +201,19 @@ export function StoresPage() {
                     <span className="ms-setting__hint">低于 3 星推送到企业微信「门店运营」群</span>
                   </div>
                   <Switch
-                    checked={alertBadReview}
-                    onChange={(next) => {
-                      setAlertBadReview(next)
-                      showToast(`差评即时提醒已${next ? '开启' : '关闭'}`)
-                    }}
+                    checked={settings.alertBadReview}
+                    onChange={() => readOnly('差评即时提醒')}
                     label="差评即时提醒"
                   />
                 </div>
                 <div className="ms-setting">
                   <div className="ms-setting__main">
                     <span className="ms-setting__name">团购价格随基准店</span>
-                    <span className="ms-setting__hint">
-                      以南山旗舰店为准；当前 {diffs} 处价格不一致
-                    </span>
+                    <span className="ms-setting__hint">以南山旗舰店为准；当前 {diffs} 处价格不一致</span>
                   </div>
                   <Switch
-                    checked={followBase}
-                    onChange={(next) => {
-                      setFollowBase(next)
-                      showToast(
-                        next
-                          ? '价格自动跟随已开启（演示环境不会真的改价）'
-                          : '价格自动跟随已关闭',
-                      )
-                    }}
+                    checked={settings.followBasePrice}
+                    onChange={() => readOnly('价格跟随')}
                     label="团购价格随基准店"
                   />
                 </div>
@@ -226,22 +229,16 @@ export function StoresPage() {
               </div>
               <div className="ms-card__body">
                 <div className="ms-log">
-                  <div className="ms-log__item">
-                    <span className="ms-log__time">17:30</span>
-                    <span className="ms-log__text">5 家门店全部同步成功，耗时 12 秒</span>
-                  </div>
-                  <div className="ms-log__item">
-                    <span className="ms-log__time">12:40</span>
-                    <span className="ms-log__text">罗湖口岸店失败：美团返回「门店未授权」</span>
-                  </div>
-                  <div className="ms-log__item">
-                    <span className="ms-log__time">09:10</span>
-                    <span className="ms-log__text">5 家门店全部同步成功，耗时 11 秒</span>
-                  </div>
-                  <div className="ms-log__item">
-                    <span className="ms-log__time">昨天 18:20</span>
-                    <span className="ms-log__text">新增 2 条评价、7 笔核销</span>
-                  </div>
+                  {data.syncLog.length ? (
+                    data.syncLog.map((entry) => (
+                      <div className="ms-log__item" key={`${entry.at}-${entry.text}`}>
+                        <span className="ms-log__time">{entry.at}</span>
+                        <span className={entry.ok ? 'ms-log__text' : 'ms-log__text ms-warn'}>{entry.text}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="ms-empty">还没有同步记录</p>
+                  )}
                 </div>
               </div>
             </section>
@@ -250,7 +247,7 @@ export function StoresPage() {
 
         <p className="ms-foot">
           <span>接单开关关闭后，美团端仍可下单，但不会自动进入预约排期。</span>
-          <span>示例数据</span>
+          <span>数据来自美团经营宝</span>
         </p>
       </div>
     </>

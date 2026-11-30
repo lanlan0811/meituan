@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
 import { Tabs } from '../components/Tabs'
-import { formatPrice, maxPriceGap, PRICE_STORES, PRICE_STORE_NOS, PRODUCTS } from '../data/mock'
-import { useApp } from '../store/AppStore'
+import { usePrices, useProducts } from '../data/hooks'
+import { formatPrice } from '../data/mock'
+import { useToast } from '../store/ToastStore'
 
 type TabKey = 'list' | 'matrix'
-
-const STOCK_LOW = 10
 
 /** 库存预警的拆分说明（门店维度，演示数据） */
 const STOCK_BREAKDOWN: Record<string, string> = {
@@ -14,20 +14,36 @@ const STOCK_BREAKDOWN: Record<string, string> = {
 }
 
 export function ProductsPage() {
-  const { priceRows, alignPrices, showToast } = useApp()
+  const { showToast } = useToast()
   const [tab, setTab] = useState<TabKey>('list')
+  const productsQuery = useProducts()
+  const pricesQuery = usePrices()
 
-  const onSale = PRODUCTS.filter((item) => item.status === 'on').length
+  if (productsQuery.isLoading || pricesQuery.isLoading) return <PageSkeleton rows={6} />
+  if (productsQuery.isError || pricesQuery.isError || !productsQuery.data || !pricesQuery.data) {
+    return (
+      <PageError
+        error={productsQuery.error ?? pricesQuery.error}
+        onRetry={() => {
+          void productsQuery.refetch()
+          void pricesQuery.refetch()
+        }}
+      />
+    )
+  }
+
+  const products = productsQuery.data.items
+  const prices = pricesQuery.data
+  const priceRows = prices.rows
+  const onSale = products.filter((item) => item.status === 'on').length
   // 库存预警按剩余份数升序：越少越靠前，方便先处理
-  const lowStock = PRODUCTS.filter((item) => item.status === 'low').sort(
-    (a, b) => (a.stock ?? Number.MAX_SAFE_INTEGER) - (b.stock ?? Number.MAX_SAFE_INTEGER),
-  )
-  const coverageTotal = PRODUCTS.reduce((sum, item) => sum + item.coverage, 0)
-  const diffs = priceRows.reduce(
-    (n, row) => n + row.stores.filter((price) => price !== null && price !== row.basePrice).length,
-    0,
-  )
-  const gap = maxPriceGap(priceRows)
+  const lowStock = products
+    .filter((item) => item.status === 'low')
+    .sort((a, b) => (a.stock ?? Number.MAX_SAFE_INTEGER) - (b.stock ?? Number.MAX_SAFE_INTEGER))
+  const coverageTotal = products.reduce((sum, item) => sum + item.coverage, 0)
+  const diffs = prices.diffs
+  const gap = prices.maxGap
+  const readOnly = (what: string) => showToast(`只读模式：${what}不会提交到美团`)
 
   return (
     <>
@@ -35,14 +51,14 @@ export function ProductsPage() {
         <div>
           <h1 className="ms-title">团购商品</h1>
           <p className="ms-sub">
-            {PRODUCTS.length} 个套餐 · 覆盖 {coverageTotal} 处门店 · {lowStock.length} 个库存预警
+            {products.length} 个套餐 · 覆盖 {coverageTotal} 处门店 · {lowStock.length} 个库存预警
           </p>
         </div>
         <div className="ms-top__actions">
           <button
             type="button"
             className="ts-btn ts-btn--secondary"
-            onClick={() => showToast('无损同步：以本地配置为准，不会覆盖美团侧已售库存')}
+            onClick={() => readOnly('同步商品')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 11a8 8 0 1 0-2.3 5.7" />
@@ -53,7 +69,7 @@ export function ProductsPage() {
           <button
             type="button"
             className="ts-btn ts-btn--primary"
-            onClick={() => showToast('演示环境：新建套餐需先在美团商家后台发布')}
+            onClick={() => readOnly('新建套餐')}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 5v14M5 12h14" />
@@ -66,7 +82,7 @@ export function ProductsPage() {
       <div className="ms-body">
         <section className="ms-stats" aria-label="商品概览">
           <div className="ms-stat">
-            <span className="ms-stat__value">{PRODUCTS.length}</span>
+            <span className="ms-stat__value">{products.length}</span>
             <span className="ms-stat__label">个套餐</span>
           </div>
           <div className="ms-stat">
@@ -101,14 +117,17 @@ export function ProductsPage() {
                   <div className="ms-card__head">
                     <div>
                       <h2 className="ms-card__title">在售套餐</h2>
-                      <p className="ms-card__meta">近 30 天 · 按售出排序</p>
+                      <p className="ms-card__meta">
+                        近 30 天 · 按售出排序
+                        <DataStamp updatedAt={productsQuery.data.updatedAt} />
+                      </p>
                     </div>
                     <span className="ts-badge">库存为门店可核销余量</span>
                   </div>
                   <div className="ms-card__body ms-scroll" style={{ paddingLeft: '0', paddingRight: '0', paddingBottom: '0' }}>
                     <table className="ms-table">
                       <caption className="ms-sr">
-                        {PRODUCTS.length} 个团购套餐的售价、销量、库存与门店覆盖
+                        {products.length} 个团购套餐的售价、销量、库存与门店覆盖
                       </caption>
                       <thead>
                         <tr>
@@ -122,7 +141,7 @@ export function ProductsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {PRODUCTS.map((product) => (
+                        {products.map((product) => (
                           <tr key={product.id}>
                             <td>
                               <span className="ms-prod">
@@ -132,9 +151,7 @@ export function ProductsPage() {
                             </td>
                             <td className="r ms-price">{formatPrice(product.price)}</td>
                             <td className="r ms-num">{product.sold}</td>
-                            <td className="r ms-num">
-                              {product.stock === null ? '不限' : product.stock}
-                            </td>
+                            <td className="r ms-num">{product.stock === null ? '不限' : product.stock}</td>
                             <td>
                               <span className="ms-cover">
                                 {Array.from({ length: 5 }, (_, index) => (
@@ -154,7 +171,7 @@ export function ProductsPage() {
                               <button
                                 type="button"
                                 className="ts-btn ts-btn--sm ts-btn--ghost"
-                                onClick={() => showToast(`编辑「${product.name}」（演示环境不提交美团）`)}
+                                onClick={() => readOnly(`编辑「${product.name}」`)}
                               >
                                 编辑
                               </button>
@@ -171,7 +188,7 @@ export function ProductsPage() {
                     <div className="ms-card__head">
                       <div>
                         <h2 className="ms-card__title">库存预警</h2>
-                        <p className="ms-card__meta">低于 {STOCK_LOW} 份自动提醒</p>
+                        <p className="ms-card__meta">低于 10 份自动提醒</p>
                       </div>
                     </div>
                     <div className="ms-card__body">
@@ -203,14 +220,12 @@ export function ProductsPage() {
                         <div className="ms-warn-item">
                           <div className="ms-warn-item__main">
                             <span className="ms-warn-item__name">儿童全口涂氟</span>
-                            <span className="ms-warn-item__meta">
-                              龙华壹城店未上架，同商圈月均核销 92 单
-                            </span>
+                            <span className="ms-warn-item__meta">龙华壹城店未上架，同商圈月均核销 92 单</span>
                           </div>
                           <button
                             type="button"
                             className="ts-btn ts-btn--sm ts-btn--secondary"
-                            onClick={() => showToast('演示环境：上架需门店账号在美团商家后台确认')}
+                            onClick={() => readOnly('上架')}
                           >
                             上架
                           </button>
@@ -218,14 +233,12 @@ export function ProductsPage() {
                         <div className="ms-warn-item">
                           <div className="ms-warn-item__main">
                             <span className="ms-warn-item__name">韩国进口种植牙（1 颗）</span>
-                            <span className="ms-warn-item__meta">
-                              福田、罗湖未上架，需先确认种植医生排班
-                            </span>
+                            <span className="ms-warn-item__meta">福田、罗湖未上架，需先确认种植医生排班</span>
                           </div>
                           <button
                             type="button"
                             className="ts-btn ts-btn--sm ts-btn--secondary"
-                            onClick={() => showToast('福田、罗湖暂无种植医生排班可用')}
+                            onClick={() => readOnly('查看上架条件')}
                           >
                             查看
                           </button>
@@ -247,7 +260,7 @@ export function ProductsPage() {
                   <button
                     type="button"
                     className="ts-btn ts-btn--sm ts-btn--primary"
-                    onClick={alignPrices}
+                    onClick={() => readOnly('一键对齐')}
                     disabled={diffs === 0}
                   >
                     以基准店对齐
@@ -261,10 +274,10 @@ export function ProductsPage() {
                     <thead>
                       <tr>
                         <th scope="col">套餐 / 基准价</th>
-                        {PRICE_STORES.map((store, index) => (
+                        {prices.stores.map((store, index) => (
                           <th scope="col" className={index === 0 ? 'is-base' : undefined} key={store}>
                             {store}
-                            <span>{index === 0 ? '基准' : PRICE_STORE_NOS[index]}</span>
+                            <span>{index === 0 ? '基准' : prices.storeNos[index]}</span>
                           </th>
                         ))}
                       </tr>
@@ -279,7 +292,7 @@ export function ProductsPage() {
                             </span>
                           </td>
                           {row.stores.map((price, index) => (
-                            <td key={`${row.id}-${PRICE_STORES[index]}`}>
+                            <td key={`${row.id}-${prices.stores[index]}`}>
                               {price === null ? (
                                 <span className="ms-price ms-price--off">未上架</span>
                               ) : price === row.basePrice ? (
@@ -303,8 +316,8 @@ export function ProductsPage() {
         </div>
 
         <p className="ms-foot">
-          <span>美团团购价格按门店独立维护，改价需门店账号二次确认；演示界面不会提交改价。</span>
-          <span>示例数据</span>
+          <span>美团团购价格按门店独立维护，改价需门店账号二次确认；只读模式不会提交改价。</span>
+          <span>数据来自美团经营宝</span>
         </p>
       </div>
     </>

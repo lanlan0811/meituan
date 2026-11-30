@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, net, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -20,6 +20,10 @@ protocol.registerSchemesAsPrivileged([
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null
+/** @type {Tray | null} */
+let tray = null
+/** 真正退出（托盘菜单/退出事件）时才允许关窗 */
+let quitting = false
 
 function registerAppProtocol() {
   protocol.handle('app', (request) => {
@@ -61,6 +65,13 @@ function createWindow() {
   mainWindow.setMenuBarVisibility(false)
   mainWindow.once('ready-to-show', () => mainWindow?.show())
 
+  // 关窗 = 收进托盘：后台继续跑，登录态与会话保活不断
+  mainWindow.on('close', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    mainWindow?.hide()
+  })
+
   if (isDev) {
     mainWindow.loadURL(DEV_URL)
     mainWindow.webContents.openDevTools({ mode: 'detach' })
@@ -72,6 +83,52 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
+  })
+}
+
+/** 托盘图标：16×16 的黑白标记，用位图生成，免打包额外资源 */
+function createTray() {
+  const size = 16
+  const buffer = Buffer.alloc(size * size * 4)
+  for (let y = 2; y < 14; y += 1) {
+    for (let x = 3; x < 13; x += 1) {
+      const i = (y * size + x) * 4
+      const bar = (x === 3 || x === 7 || x === 12) && y > 4
+      if (!bar) continue
+      buffer[i] = 24 // B
+      buffer[i + 1] = 24 // G
+      buffer[i + 2] = 24 // R
+      buffer[i + 3] = 255 // A
+    }
+  }
+  const icon = nativeImage.createFromBitmap(buffer, { width: size, height: size })
+
+  tray = new Tray(icon)
+  tray.setToolTip('管理系统 · 美团口腔 5 店')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: '打开主界面',
+        click: () => {
+          if (!mainWindow) return
+          mainWindow.show()
+          mainWindow.focus()
+        },
+      },
+      { type: 'separator' },
+      {
+        label: '退出（会断开会话保活）',
+        click: () => {
+          quitting = true
+          app.quit()
+        },
+      },
+    ]),
+  )
+  tray.on('double-click', () => {
+    if (!mainWindow) return
+    mainWindow.show()
+    mainWindow.focus()
   })
 }
 
@@ -89,9 +146,15 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId('com.dental.ops')
     registerAppProtocol()
     createWindow()
+    createTray()
+  })
+
+  app.on('before-quit', () => {
+    quitting = true
   })
 
   app.on('window-all-closed', () => {
-    app.quit()
+    // 有托盘时关窗只是隐藏，这里不退出；真正退出走托盘菜单
+    if (!tray) app.quit()
   })
 }

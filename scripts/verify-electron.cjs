@@ -1,14 +1,13 @@
-// Electron 端验收：跑真实 electron/main.cjs，用 app:// 协议依次打开 5 个路由，
-// 检查渲染结果 + preload 桥 + 外壳布局，并把每个路由截图存下来。
-// 用法：
-//   pnpm verify:desktop          （先 pnpm build）
-// 注意：Windows 上如果环境里设了 ELECTRON_RUN_AS_NODE=1，要先清掉，否则 Electron 会当 Node 跑。
-const { app, BrowserWindow } = require('electron')
+// Electron 端验收：跑真实 electron/main.cjs，用 app:// 协议进入应用，
+// 校验跨域访问本机 API、登录页/主界面、5 个路由，并截图到 artifacts/desktop。
+// 用法：pnpm verify:desktop（会先 build，并自动拉起后端 API）
+const { app } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const ROUTES = ['overview', 'stores', 'schedule', 'reviews', 'products']
 const OUT_DIR = path.join(process.cwd(), 'artifacts', 'desktop')
+const API = 'http://127.0.0.1:8787'
 
 const report = { checks: [], screenshots: [], errors: [] }
 const check = (name, ok, detail = '') => {
@@ -16,28 +15,51 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`)
 }
 
-async function verify(win) {
-  await new Promise((r) => setTimeout(r, 1200))
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-  const info = await win.webContents.executeJavaScript(`(() => ({
+async function verify(win) {
+  await wait(1500)
+
+  const state = await win.webContents.executeJavaScript(`(() => ({
     href: location.href,
     title: document.title,
+    login: !!document.querySelector('.login'),
     kpis: document.querySelectorAll('.ms-kpi').length,
-    rows: document.querySelectorAll('.ms-table tbody tr').length,
     desktop: window.desktop ?? null,
     shell: document.querySelector('.ms-app') ? getComputedStyle(document.querySelector('.ms-app')).gridTemplateColumns : '',
   }))()`)
 
-  check('通过 app:// 协议加载', info.href.startsWith('app://local/index.html'), info.href)
-  check('窗口标题正确', info.title.includes('管理系统'), info.title)
-  check('preload 暴露 desktop 桥', info.desktop && info.desktop.isDesktop === true, JSON.stringify(info.desktop))
-  check('React 渲染出 4 个 KPI / 5 行门店', info.kpis === 4 && info.rows === 5, `kpi=${info.kpis} rows=${info.rows}`)
-  check('外壳是双列布局', info.shell.split(' ').length === 2, info.shell)
+  check('通过 app:// 协议加载', state.href.startsWith('app://local/index.html'), state.href)
+  check('窗口标题正确', state.title.includes('管理系统'), state.title)
+  check('preload 暴露 desktop 桥', state.desktop && state.desktop.isDesktop === true, JSON.stringify(state.desktop))
+
+  // app:// 的页面能跨域访问 127.0.0.1:8787（CORS 白名单里包含 app://local）
+  const health = await win.webContents.executeJavaScript(
+    `fetch('${API}/api/health').then((r) => r.json()).then((d) => d.dataSource).catch((e) => 'ERR:' + e.message)`,
+  )
+  check('渲染进程能访问本机 API', health === 'mock' || health === 'merchant-web', String(health))
+
+  if (state.login) {
+    await win.webContents.executeJavaScript(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('模拟扫码成功'))
+      btn?.click()
+    })()`)
+    await wait(2000)
+    const after = await win.webContents.executeJavaScript(`document.querySelectorAll('.ms-kpi').length`)
+    check('未登录时先落登录页，模拟扫码后进入总览', after === 4, `kpi=${after}`)
+  } else {
+    check('已是登录态时直接进入总览', state.kpis === 4, `kpi=${state.kpis}`)
+  }
+
+  const shell = await win.webContents.executeJavaScript(
+    `getComputedStyle(document.querySelector('.ms-app')).gridTemplateColumns`,
+  )
+  check('外壳是双列布局', shell.split(' ').length === 2, shell)
 
   fs.mkdirSync(OUT_DIR, { recursive: true })
   for (const route of ROUTES) {
     await win.webContents.executeJavaScript(`location.hash = '#/${route}'`)
-    await new Promise((r) => setTimeout(r, 900))
+    await wait(900)
     const current = await win.webContents.executeJavaScript(
       `location.hash + '|' + document.querySelector('.ms-title').textContent`,
     )

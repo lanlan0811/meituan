@@ -1,9 +1,10 @@
-// 用 Node 拉起 Electron 跑验收：顺手清掉 ELECTRON_RUN_AS_NODE，
-// 否则某些 AI/CI 环境里 electron.exe 会退化成普通 Node，拿不到 BrowserWindow。
+// 用 Node 拉起 Electron 跑验收：先确保后端 API 与构建产物就绪，
+// 并清掉 ELECTRON_RUN_AS_NODE（某些 AI/CI 环境会设，导致 electron.exe 退化成 Node）。
 // 用法：pnpm verify:desktop
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
+import { ensureApi } from './lib/runtime.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -22,8 +23,15 @@ if (!electronPath) {
   process.exit(1)
 }
 
+const api = await ensureApi(8787)
+// 从「未登录」开始，确保 Electron 里也走一遍登录页 → 进入系统
+await fetch('http://127.0.0.1:8787/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
 
 const child = spawn(electronPath, ['scripts/verify-electron.cjs'], { stdio: 'inherit', env })
-child.on('exit', (code) => process.exit(code ?? 1))
+child.on('exit', (code) => {
+  api.stop()
+  process.exit(code ?? 1)
+})
