@@ -92,6 +92,7 @@ function ServiceDown({ message, onRetry }: { message: string; onRetry: () => voi
 
 function Root() {
   const { session, meta, loading, offline, refresh } = useAuth()
+  const queryClient = useQueryClient()
   const [showLogin, setShowLogin] = useState(false)
 
   if (loading) return <BootScreen title="正在连接数据服务…" />
@@ -113,6 +114,8 @@ function Root() {
           onDone={() => {
             setShowLogin(false)
             refresh()
+            // 重新登录后把 5 页数据也刷一遍，避免停在旧快照
+            void queryClient.invalidateQueries()
           }}
         />
       ) : null}

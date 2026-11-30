@@ -168,6 +168,61 @@ describe('数据接口', () => {
   })
 })
 
+describe('会话失效与恢复', () => {
+  it('失效后旧数据仍可读、meta 标记 needsReauth、同步被拒', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const expired = await app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+    expect(expired.statusCode).toBe(200)
+    expect(expired.json<{ status: string }>().status).toBe('expired')
+
+    const session = await app.inject({ method: 'GET', url: '/api/auth/session' })
+    expect(session.json<{ loggedIn: boolean }>().loggedIn).toBe(false)
+
+    // 只读接口继续可用（展示最后一次快照）
+    const overview = await app.inject({ method: 'GET', url: '/api/overview?range=7d' })
+    expect(overview.statusCode).toBe(200)
+    expect(overview.json<{ stores: unknown[] }>().stores).toHaveLength(5)
+
+    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const metaBody = meta.json<{ needsReauth: boolean; warnings: string[] }>()
+    expect(metaBody.needsReauth).toBe(true)
+    expect(metaBody.warnings.join(' ')).toContain('登录已失效')
+
+    // 同步属于「需要活跃会话」的操作
+    const sync = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    expect(sync.statusCode).toBe(409)
+    expect(sync.json<{ error: { code: string } }>().error.code).toBe('NEEDS_REAUTH')
+  })
+
+  it('重新登录后恢复：横幅消失、同步可用', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+    await app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+
+    await loginByQr(app)
+    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    expect(meta.json<{ needsReauth: boolean }>().needsReauth).toBe(false)
+
+    const sync = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    expect(sync.statusCode).toBe(202)
+  })
+
+  it('调试失效接口只对 mock 数据源开放', async () => {
+    const first = await makeApp()
+    await loginByQr(first.app)
+    // 同一个 dataDir 换成真实数据源后，接口应返回 NOT_SUPPORTED
+    const merchant = await createApp({ dataDir: first.dataDir, port: 0, dataSource: 'merchant-web' })
+    cleanups.push(async () => {
+      await merchant.app.close()
+    })
+    const res = await merchant.app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+    expect(res.statusCode).toBe(501)
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('NOT_SUPPORTED')
+  })
+})
+
 describe('同步', () => {
   it('POST /api/sync 立刻返回 runId，轮询到 done', async () => {
     const { app } = await makeApp()

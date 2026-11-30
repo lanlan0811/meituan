@@ -71,6 +71,15 @@ async function verify(win) {
   }
 
   check('渲染进程没有崩溃/加载失败', report.errors.length === 0, report.errors.join(' | '))
+
+  // 关窗 ≠ 退出：窗口应被收进托盘，进程继续跑（登录态/保活不断）
+  win.close()
+  await wait(600)
+  check('关窗收进托盘（进程与页面都还在）', !win.isDestroyed() && !win.isVisible())
+  win.show()
+  await wait(400)
+  check('可从托盘恢复窗口', win.isVisible())
+
   fs.writeFileSync(path.join(OUT_DIR, 'report.json'), JSON.stringify(report, null, 1))
   const ok = report.checks.every((c) => c.ok)
   console.log(`\nElectron 汇总: ${report.checks.filter((c) => c.ok).length}/${report.checks.length} 通过，截图在 artifacts/desktop/`)

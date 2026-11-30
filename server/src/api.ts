@@ -40,9 +40,10 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   const requireAuth = (): SessionInfo => {
     const info = session.info()
-    if (info.loggedIn) return info
-    if (info.status === 'expired') throw new ApiError('NEEDS_REAUTH', '经营宝登录已失效，请重新登录')
-    throw new ApiError('NOT_LOGGED_IN', '请先登录美团经营宝')
+    // expired 仍允许只读：页面继续显示最后一次快照，顶部横幅提示重新登录；
+    // 同步等写操作会走 session.isActive() 检查并返回 NEEDS_REAUTH。
+    if (info.status === 'none') throw new ApiError('NOT_LOGGED_IN', '请先登录美团经营宝')
+    return info
   }
 
   const finishLogin = (account: { name: string; storeCount: number }) => {
@@ -141,6 +142,18 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     await provider.logout()
     session.logout()
     return reply.code(204).send()
+  })
+
+  /**
+   * 仅 mock 数据源的调试接口：把会话标记为失效，用来验证
+   * 「横幅提示 + 旧数据可读 + 一键重新登录」整条链路（verify:ui 会调它）。
+   */
+  app.post('/api/auth/_debug/expire', async () => {
+    if (config.dataSource !== 'mock') {
+      throw new ApiError('NOT_SUPPORTED', '只有 mock 数据源提供调试用失效接口')
+    }
+    session.markExpired()
+    return session.info()
   })
 
   /* ---------------- 只读数据 ---------------- */
@@ -243,6 +256,9 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.post<{ Body: { modules?: string[] } }>('/api/sync', async (request, reply) => {
     requireAuth()
+    if (!session.isActive()) {
+      throw new ApiError('NEEDS_REAUTH', '经营宝登录已失效，重新登录后才能同步')
+    }
     const requested = request.body?.modules
     const modules = (requested && requested.length ? requested : undefined)?.filter((item): item is SyncModule =>
       ['stores', 'overview', 'trend', 'schedule', 'reviews', 'products', 'prices'].includes(item),

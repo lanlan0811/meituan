@@ -36,16 +36,24 @@ const goto = async (route) => {
   await page.goto(BASE + route, { waitUntil: 'networkidle0' })
   await page.evaluate(() => document.querySelector('.ms-main')?.scrollTo(0, 0))
 }
-const clickByText = (selector, text) =>
-  page.evaluate(
-    (sel, keyword) => {
-      const el = [...document.querySelectorAll(sel)].find((node) => node.textContent.includes(keyword))
-      if (!el) throw new Error(`没找到「${keyword}」`)
-      el.click()
-    },
-    selector,
-    text,
-  )
+const clickByText = async (selector, text, timeoutMs = 15000) => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const ok = await page.evaluate(
+      (sel, keyword) => {
+        const el = [...document.querySelectorAll(sel)].find((node) => node.textContent.includes(keyword))
+        if (!el) return false
+        el.click()
+        return true
+      },
+      selector,
+      text,
+    )
+    if (ok) return
+    await delay(200)
+  }
+  throw new Error(`没找到「${text}」（selector=${selector}），当前页面：${await page.title()}`)
+}
 const toastText = () => page.$eval('.ts-toast', (el) => el.textContent.trim()).catch(() => '')
 
 // ---------- 登录 ----------
@@ -161,6 +169,29 @@ await goto('overview')
 await page.reload({ waitUntil: 'networkidle0' })
 const stillIn = (await page.$('.ms-kpi')) !== null && (await page.$('.login')) === null
 check('刷新页面后仍免登录', stillIn)
+
+// ---------- 会话失效与一键恢复 ----------
+await page.evaluate(async (port) => {
+  await fetch(`http://127.0.0.1:${port}/api/auth/_debug/expire`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}, API_PORT)
+await page.reload({ waitUntil: 'networkidle0' })
+await page.waitForSelector('.ms-reauth', { timeout: 15000 })
+check('登录失效后出现横幅', true)
+const staleDataVisible = (await page.$$('.ms-kpi')).length === 4
+check('失效后旧数据仍可查看（不白屏）', staleDataVisible)
+await page.screenshot({ path: `${OUT}/session-expired.png` })
+
+await clickByText('.ms-reauth button', '重新登录')
+await page.waitForSelector('.login--overlay', { timeout: 10000 })
+check('点「重新登录」打开登录层', true)
+await clickByText('.login--overlay button', '模拟扫码成功')
+await page.waitForFunction(() => !document.querySelector('.ms-reauth'), { timeout: 20000 })
+const recovered = (await page.$$('.ms-kpi')).length === 4
+check('重新登录后横幅消失、数据恢复', recovered)
 
 // ---------- 窄屏 ----------
 await page.setViewport({ width: 1024, height: 800 })
