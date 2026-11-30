@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "probe": "tsx src/merchant/probe.ts"
+    "probe": "tsx src/merchant/probe.ts",
+    "analyze:probe": "tsx src/merchant/analyze.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",

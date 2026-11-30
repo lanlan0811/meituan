@@ -23,7 +23,9 @@
    - `schemaHash`（后续用来检测接口改版）
    - 截断后的样例（token / sig 类字段已脱敏）
 5. 我根据这份文件补 `server/src/collectors/*`，并在 `selectors.json` 里校准登录页选择器。
-6. 产出：本文件第 4 节的真实填写 + 每个模块的脱敏样例 JSON（放 `server/src/fixtures/`）。
+6. 分析：`pnpm analyze:probe` 会读最近的 probe 结果，生成 `docs/probe/analysis-<时间戳>.md`——
+   去重后的接口清单（host/path/方法/命中次数/结构指纹）+ 按 7 个模块的候选归类，直接对着它填采集器。
+7. 产出：本文件第 4 节的真实填写 + 每个模块的脱敏样例 JSON（放 `server/src/fixtures/`）。
 
 ## 3. 采集模块清单（按页面）
 
