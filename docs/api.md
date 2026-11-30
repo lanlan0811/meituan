@@ -29,6 +29,9 @@
 | POST | `/api/auth/challenge/:id` | `{ code }` 提交图形/短信验证码，可多次往返 |
 | POST | `/api/auth/logout` | 清会话 + storageState，204 |
 | POST | `/api/auth/_debug/expire` | **仅 mock 数据源**：把会话标记为失效，供验收脚本演练「失效→一键恢复」 |
+| POST | `/api/auth/_debug/fail-sync` | **仅 mock 数据源**：伪造一次失败的同步，供验收脚本演练「告警条→同步恢复」 |
+
+> 两个 `_debug` 接口只在 `DATA_SOURCE=mock` 下可用，真实数据源返回 `501 NOT_SUPPORTED`。
 
 ```bash
 curl -s -X POST http://127.0.0.1:8787/api/auth/qr -H 'Content-Type: application/json' -d '{}'

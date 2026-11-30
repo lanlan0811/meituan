@@ -224,6 +224,13 @@ export interface MetaInfo {
   session: SessionInfo
   needsReauth: boolean
   lastSync: Record<string, string>
+  /** 最近一次同步的模块结果（采集健康度） */
+  lastSyncRun?: {
+    id: string
+    status: 'running' | 'done' | 'failed'
+    finishedAt?: string
+    modules: SyncModuleResult[]
+  }
   storeCount: number
   warnings: string[]
   generatedAt: string

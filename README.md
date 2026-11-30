@@ -80,7 +80,7 @@ docs/api.md                后端 API 契约与权限矩阵
 ## 验收
 
 ```bash
-pnpm verify:server    # 后端 typecheck + 29 个单测（接口/登录状态机/会话失效恢复/同步编排重试/结构指纹/注册表/脱敏）
+pnpm verify:server    # 后端 typecheck + 35 个单测（接口/登录状态机/会话失效恢复/同步编排与告警/结构指纹/注册表/脱敏）
 pnpm verify:ui        # 起 API + preview，登录 → 5 页交互 → 截图（artifacts/ui）
 pnpm verify:desktop   # 真实 electron/main.cjs：app:// 加载、跨域、5 路由截图
 pnpm verify:design    # 与画布原型比对元素位置（需要本地 .dsh-canvas）
@@ -93,9 +93,9 @@ M0 联调工具：
 pnpm probe:merchant   # 打开有头浏览器，手动登录经营宝并点一遍各模块，Ctrl+C 导出 docs/probe/*.json
 ```
 
-`verify:ui` 覆盖 26 项：未登录落登录页、模拟扫码进入总览、KPI 切换、门店开关只读提示、排期待确认 21 条、确认预约只读、评价抽屉/模板/发布只读、价格矩阵 8 处差异、刷新免登录、**会话失效 → 横幅 → 旧数据可读 → 一键重登恢复**、1024 窄屏、无 JS 报错。
+`verify:ui` 覆盖 28 项：未登录落登录页、模拟扫码进入总览、KPI 切换、门店开关只读提示、排期待确认 21 条、确认预约只读、评价抽屉/模板/发布只读、价格矩阵 8 处差异、刷新免登录、**会话失效 → 横幅 → 旧数据可读 → 一键重登恢复**、**同步失败告警条 → 恢复后消失**、1024 窄屏、无 JS 报错。
 
-当前实测：`verify:server` 29/29、`verify:ui` 26/26、`verify:desktop` 14/14（含关窗进托盘）、`verify:design` 位置偏移 0。
+当前实测：`verify:server` 35/35、`verify:ui` 28/28、`verify:desktop` 14/14（含关窗进托盘）、`verify:design` 位置偏移 0。
 
 ## 工程约定
 

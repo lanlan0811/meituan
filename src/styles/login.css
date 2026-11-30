@@ -230,7 +230,25 @@
   color: var(--ts-color-status-warning);
   border-bottom: 1px solid var(--ts-color-border-default);
   font-size: var(--ts-fs-sm);
+  position: sticky;
+  top: 0;
+  z-index: 6;
 }
+.ms-warnbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ts-space-4);
+  padding: var(--ts-space-2) var(--ts-space-5);
+  background: var(--ts-color-status-warning-bg);
+  color: var(--ts-color-status-warning);
+  border-bottom: 1px solid var(--ts-color-border-default);
+  font-size: var(--ts-fs-sm);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.ms-warnbar .ms-link { font-size: var(--ts-fs-xs); color: var(--ts-color-status-warning); }
 
 @media (max-width: 900px) {
   .login { grid-template-columns: minmax(0, 1fr); }

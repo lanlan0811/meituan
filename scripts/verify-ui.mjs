@@ -193,6 +193,36 @@ await page.waitForFunction(() => !document.querySelector('.ms-reauth'), { timeou
 const recovered = (await page.$$('.ms-kpi')).length === 4
 check('重新登录后横幅消失、数据恢复', recovered)
 
+// ---------- 同步失败告警与恢复 ----------
+await page.evaluate(async (port) => {
+  await fetch(`http://127.0.0.1:${port}/api/auth/_debug/fail-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}, API_PORT)
+await page.reload({ waitUntil: 'networkidle0' })
+await page.waitForSelector('.ms-warnbar', { timeout: 15000 })
+const warnText = await page.$eval('.ms-warnbar', (el) => el.textContent.replace(/\s+/g, ' ').trim())
+check('同步失败时展示告警条', warnText.includes('reviews'), warnText.slice(0, 44))
+await page.screenshot({ path: `${OUT}/sync-warning.png` })
+
+await page.evaluate(async (port) => {
+  const start = await fetch(`http://127.0.0.1:${port}/api/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  }).then((r) => r.json())
+  for (let i = 0; i < 40; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`).then((r) => r.json())
+    if (run.status !== 'running') return
+  }
+}, API_PORT)
+await page.reload({ waitUntil: 'networkidle0' })
+await page.waitForFunction(() => !document.querySelector('.ms-warnbar'), { timeout: 15000 })
+check('同步成功后告警条消失', true)
+
 // ---------- 窄屏 ----------
 await page.setViewport({ width: 1024, height: 800 })
 await goto('overview')

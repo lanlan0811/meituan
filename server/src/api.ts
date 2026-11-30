@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { DayOffset, QrStatusResponse, SessionInfo } from '../../shared/domain'
+import type { DayOffset, QrStatusResponse, SessionInfo, SyncModuleResult } from '../../shared/domain'
 import { countPriceDiffs, maxPriceGap } from '../../shared/seed'
 import { ApiError } from './api-error'
 import type { ServerConfig } from './config'
@@ -9,6 +10,7 @@ import type { AuthProvider } from './auth/provider'
 import type { SessionStore } from './auth/session'
 import type { Snapshots } from './snapshots'
 import type { SyncModule, SyncService } from './sync'
+import { summarizeSyncWarnings } from './sync-summary'
 
 export interface ApiDeps {
   config: ServerConfig
@@ -80,12 +82,27 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     if (config.dataSource === 'merchant-web' && !snapshots.get('products')) {
       warnings.push('团购商品采集尚未接入，商品页会显示空态')
     }
+
+    const latestRun = deps.db.latestSyncRun()
+    const lastSyncRun = latestRun
+      ? {
+          id: latestRun.id,
+          status: latestRun.status as 'running' | 'done' | 'failed',
+          finishedAt: latestRun.finishedAt,
+          modules: JSON.parse(latestRun.modules) as SyncModuleResult[],
+        }
+      : undefined
+    for (const warning of summarizeSyncWarnings(lastSyncRun)) {
+      if (!warnings.includes(warning)) warnings.push(warning)
+    }
+
     return {
       dataSource: config.dataSource,
       adapterVersion: config.adapterVersion,
       session: info,
       needsReauth: info.status === 'expired',
       lastSync,
+      lastSyncRun,
       storeCount: stores?.value.length ?? info.account?.storeCount ?? 0,
       warnings,
       generatedAt: new Date().toISOString(),
@@ -142,6 +159,33 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     await provider.logout()
     session.logout()
     return reply.code(204).send()
+  })
+
+  /**
+   * 仅 mock 数据源：伪造一次失败的同步，用来验证「同步失败告警条 + 恢复」链路
+   * （verify:ui 会调它；真实环境不存在这个接口）。
+   */
+  app.post('/api/auth/_debug/fail-sync', async () => {
+    if (config.dataSource !== 'mock') {
+      throw new ApiError('NOT_SUPPORTED', '只有 mock 数据源提供调试用失败接口')
+    }
+    const runId = randomUUID()
+    const modules: SyncModuleResult[] = [
+      {
+        module: 'reviews',
+        status: 'failed',
+        rawCount: 0,
+        error: 'reviews：接口可能改版（演示用失败）',
+      },
+    ]
+    deps.db.insertSyncRun({
+      id: runId,
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      status: 'failed',
+      modules: JSON.stringify(modules),
+    })
+    return { runId, status: 'failed' as const, modules }
   })
 
   /**

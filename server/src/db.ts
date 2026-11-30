@@ -159,6 +159,31 @@ export class Db {
     return row.n
   }
 
+  /** 最近一次同步（含模块结果），用于 /api/meta 暴露采集健康度 */
+  latestSyncRun(): {
+    id: string
+    startedAt: string
+    finishedAt?: string
+    status: string
+    modules: string
+    error?: string
+  } | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM sync_run ORDER BY started_at DESC LIMIT 1')
+      .get() as
+      | { id: string; started_at: string; finished_at: string | null; status: string; modules: string; error: string | null }
+      | undefined
+    if (!row) return null
+    return {
+      id: row.id,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at ?? undefined,
+      status: row.status,
+      modules: row.modules,
+      error: row.error ?? undefined,
+    }
+  }
+
   /** 最近一次成功落库的接口结构指纹，用于检测「接口改版」 */
   latestSchemaHash(module: string): string | null {
     const row = this.sqlite

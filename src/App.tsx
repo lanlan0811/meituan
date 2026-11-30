@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { NavLink, Navigate, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toast } from './components/Toast'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -152,6 +152,8 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const lastSyncLabel = lastSync
     ? new Date(lastSync).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
     : '—'
+  // 登录失效有专门的横幅，这里只展示采集/接口层面的告警
+  const syncWarnings = (meta?.warnings ?? []).filter((item) => !item.includes('登录已失效'))
 
   const runSync = useCallback(async () => {
     if (syncing || expired) return
@@ -261,6 +263,18 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
               <button type="button" className="ts-btn ts-btn--sm ts-btn--primary" onClick={onReauth}>
                 重新登录
               </button>
+            </div>
+          ) : null}
+
+          {!expired && syncWarnings.length > 0 ? (
+            <div className="ms-warnbar">
+              <span>
+                {syncWarnings[0]}
+                {syncWarnings.length > 1 ? `（另有 ${syncWarnings.length - 1} 条）` : ''}
+              </span>
+              <Link className="ms-link" to="/stores">
+                同步记录
+              </Link>
             </div>
           ) : null}
 

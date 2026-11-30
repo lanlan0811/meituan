@@ -241,3 +241,41 @@ describe('同步', () => {
     expect(status).toBe('done')
   })
 })
+
+describe('同步健康度（/api/meta）', () => {
+  it('mock 同步成功后 lastSyncRun 为 done，且带 7 个模块结果', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const started = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    const { runId } = started.json<{ runId: string }>()
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const run = await app.inject({ method: 'GET', url: `/api/sync/${runId}` })
+      if (run.json<{ status: string }>().status !== 'running') break
+    }
+
+    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const body = meta.json<{ lastSyncRun?: { status: string; modules: unknown[] } }>()
+    expect(body.lastSyncRun?.status).toBe('done')
+    expect(body.lastSyncRun?.modules).toHaveLength(7)
+  })
+
+  it('最近一次同步失败会进入 meta.warnings（前端可展示）', async () => {
+    const { app, ctx } = await makeApp()
+    await loginByQr(app)
+
+    ctx.db.insertSyncRun({
+      id: 'failed-run',
+      startedAt: new Date(Date.now() + 1000).toISOString(),
+      status: 'failed',
+      modules: JSON.stringify([
+        { module: 'reviews', status: 'failed', rawCount: 0, error: 'reviews：等待响应超时' },
+      ]),
+    })
+
+    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const body = meta.json<{ warnings: string[] }>()
+    expect(body.warnings).toContain('reviews：等待响应超时')
+  })
+})
