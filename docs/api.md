@@ -55,7 +55,7 @@ curl -s http://127.0.0.1:8787/api/auth/qr/<challengeId>
 | GET | `/api/health` | `{ ok, version, dataSource, dbPath, now }` |
 | GET | `/api/meta` | `{ dataSource, adapterVersion, session, needsReauth, lastSync, storeCount, warnings, generatedAt }` |
 | POST | `/api/sync` | 触发一次同步，202 `{ runId, status:"running", modules }`；已登录才可用 |
-| GET | `/api/sync/:id` | 轮询同步结果：`running / done / failed` + 每个模块的 `rawCount / error` |
+| GET | `/api/sync/:id` | 轮询同步结果：`running / done / failed` + 每个模块的 `rawCount / error / warnings` |
 | GET | `/api/events` | SSE：每 15s 推一次登录态（可用来做全局失效提醒） |
 
 同步是「后台任务 + 轮询」：`POST /api/sync` 立即返回，`GET /api/sync/:id` 拿到每个模块的结果。

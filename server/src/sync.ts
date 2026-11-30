@@ -9,6 +9,7 @@ import type { SessionStore } from './auth/session'
 import type { Snapshots } from './snapshots'
 import { seedMockSnapshots } from './seed'
 import { getCollector } from './collectors/registry'
+import type { Collector, CollectorContext, CollectorOutput } from './collectors/types'
 
 export const SYNC_MODULES = ['stores', 'overview', 'trend', 'schedule', 'reviews', 'products', 'prices'] as const
 export type SyncModule = (typeof SYNC_MODULES)[number]
@@ -19,6 +20,8 @@ interface SyncDeps {
   snapshots: Snapshots
   session: SessionStore
   provider: AuthProvider
+  /** 测试注入用；生产走 registry */
+  collectors?: (module: SyncModule) => Collector | undefined
 }
 
 /** 采集编排：v1 只有 mock 数据源会真正产出数据；经营宝采集器在 M0 之后补 */
@@ -106,6 +109,25 @@ export class SyncService {
     }
   }
 
+  private async collectWithRetry(
+    collector: Collector,
+    context: CollectorContext,
+    attempts = 2,
+  ): Promise<{ output: CollectorOutput; attempts: number }> {
+    let lastError: unknown
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        return { output: await collector.collect(context), attempts: attempt }
+      } catch (error) {
+        lastError = error
+        if (attempt < attempts) {
+          await new Promise((resolve) => setTimeout(resolve, 300 * attempt))
+        }
+      }
+    }
+    throw lastError
+  }
+
   private async execute(modules: SyncModule[], runId: string): Promise<SyncModuleResult[]> {
     if (this.deps.config.dataSource === 'mock') {
       seedMockSnapshots(this.deps.snapshots)
@@ -128,7 +150,7 @@ export class SyncService {
 
     const results: SyncModuleResult[] = []
     for (const module of modules) {
-      const collector = getCollector(module)
+      const collector = this.deps.collectors?.(module) ?? getCollector(module)
       if (!collector || !collector.implemented) {
         results.push({
           module,
@@ -140,7 +162,10 @@ export class SyncService {
       }
 
       try {
-        const output = await collector.collect({ page, module, now: new Date() })
+        const { output, attempts } = await this.collectWithRetry(collector, { page, module, now: new Date() })
+        const warnings = [...output.warnings]
+        if (attempts > 1) warnings.push(`${module}：第 ${attempts} 次尝试才成功（已自动重试）`)
+
         for (const snapshot of output.snapshots) {
           this.deps.snapshots.put(
             snapshot.key,
@@ -162,11 +187,13 @@ export class SyncService {
             schemaHash: raw.schemaHash,
           })
           if (previousHash && previousHash !== raw.schemaHash) {
-            output.warnings.push(`${module}：接口结构可能改版（schemaHash ${previousHash.slice(0, 8)} → ${raw.schemaHash.slice(0, 8)}）`)
+            warnings.push(
+              `${module}：接口结构可能改版（schemaHash ${previousHash.slice(0, 8)} → ${raw.schemaHash.slice(0, 8)}）`,
+            )
           }
         }
 
-        results.push({ module, status: 'done', rawCount: output.raw.length })
+        results.push({ module, status: 'done', rawCount: output.raw.length, warnings })
       } catch (error) {
         results.push({
           module,

@@ -167,7 +167,8 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
         const firstError = current.modules.find((item) => item.error)?.error
         showToast(firstError ?? '同步失败，请查看同步记录')
       } else {
-        showToast('已同步最新数据')
+        const warnings = current.modules.flatMap((item) => item.warnings ?? [])
+        showToast(warnings[0] ?? '已同步最新数据')
       }
       await queryClient.invalidateQueries()
     } catch (error) {

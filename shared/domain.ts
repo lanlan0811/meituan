@@ -270,6 +270,8 @@ export interface SyncModuleResult {
   status: 'done' | 'failed' | 'skipped'
   rawCount: number
   error?: string
+  /** 非致命提醒，例如「接口结构可能改版」 */
+  warnings?: string[]
 }
 
 export interface SyncRunResponse {
