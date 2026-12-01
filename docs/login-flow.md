@@ -86,3 +86,19 @@ MERCHANT_CDP_URL=http://127.0.0.1:9222 MERCHANT_AUTO_ADOPT=1 pnpm api:real
 **如果扫正确的微信码后手机仍然跳到下载页**：说明美团对该账号关闭了微信网页登录，
 用「在浏览器窗口中登录」即可（窗口里用账号密码/短信完成一次，之后本机记住）。
 
+## 退出登录（2026-12-01 修复）
+
+点「退出登录」现在会：
+
+1. 清空浏览器 Cookie（`context.clearCookies()`）；
+2. 删除 `%LOCALAPPDATA%\dental-ops\accounts\default.json` 登录备份；
+3. 写入 `accounts/logged-out` 标记，启动时的 Cookie 恢复逻辑会跳过它（防止退出后被备份顶回登录态）；
+4. 会话置为 `none` 并关闭登录浏览器；
+5. 前端无论成功失败都会 reload，回到登录页。
+
+重新登录成功后会自动删除 `logged-out` 标记并重建备份，重启免登录恢复。
+
+> 之前退不出去的原因：logout 只清了 Cookie，没删 `default.json`；回到登录页后 `restoreCookies()`
+> 又把 `edper` 加回 profile，`startQr()` 检测到已登录直接 `confirmed`，等于自动登回去了。
+
+
