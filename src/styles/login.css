@@ -133,6 +133,7 @@
   color: var(--ts-color-status-warning);
 }
 .login__qrbox--demo { border-style: solid; border-color: var(--ts-color-border-subtle); }
+.login__source { font-family: var(--ts-font-mono); font-size: 11px; }
 .login__demo {
   display: flex;
   flex-direction: column;

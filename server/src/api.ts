@@ -123,6 +123,14 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return result
   })
 
+  // 兜底登录：打开一个可见浏览器窗口，用户在窗口里登录，热后端轮询登录态
+  app.post('/api/auth/browser/open', async () => {
+    if (!provider.openLoginWindow) {
+      throw new ApiError('NOT_SUPPORTED', '当前数据源不支持浏览器窗口登录')
+    }
+    return provider.openLoginWindow()
+  })
+
   // 仅 mock 数据源：模拟扫码确认（真实环境不存在这个接口）
   app.post<{ Params: { id: string } }>('/api/auth/qr/:id/confirm', async (request) => {
     if (!provider.confirmQr) throw new ApiError('NOT_SUPPORTED', '当前数据源不支持模拟扫码')

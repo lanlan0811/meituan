@@ -6,13 +6,7 @@
   "loginFrameHost": "epassport.meituan.com",
   "wechatTab": ["text=微信登录", "[class*='wechat']"],
   "wechatQrHost": "open.weixin.qq.com",
-  "qr": [
-    "img[src*='/connect/qrcode']",
-    "img[src*='qrcode']",
-    "canvas",
-    "[class*='qrcode'] img",
-    "[class*='qrcode'] canvas"
-  ],
+  "wechatQr": ["img[src^='/connect/qrcode']", "img[src*='/connect/qrcode']"],
   "passwordTab": ["text=账号登录", "text=密码登录", "[role='tab']:has-text('密码')"],
   "accountInput": [
     "input[name='username']",

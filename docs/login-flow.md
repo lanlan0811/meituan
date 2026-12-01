@@ -66,3 +66,23 @@ MERCHANT_CDP_URL=http://127.0.0.1:9222 MERCHANT_AUTO_ADOPT=1 pnpm api:real
 - 不做滑块自动化；触发滑块时提示改用微信扫码。
 - 微信授权页由微信提供，我们只被动轮询登录结果。
 - 若经营宝后续出现「美团 App 扫码」入口，只需在 `selectors.json` 增加 `qr`/`wechatTab` 选择器。
+
+## 2026-12-01 修复：二维码只认 open.weixin.qq.com
+
+**事故**：用户微信扫码后跳到「下载美团经营宝」页面。
+
+**原因**：后端默认 headless 启动；微信登录弹窗在 headless 下经常不弹（或弹窗里二维码图片 `naturalWidth=0`），
+旧逻辑会退回登录页主框架去找 `img[src*='qrcode']`——那是“下载经营宝 App”的 80×80 静态码，被截图放大显示。
+
+**现在的规则**：
+
+1. 二维码只从 `open.weixin.qq.com` 弹窗里取，选择器只保留 `img[src^='/connect/qrcode']`；
+2. `isValidWechatQr()` 三重校验：host 必须是 `open.weixin.qq.com`、src 必须以 `/connect/qrcode` 开头、`naturalWidth >= 120`；
+3. 校验失败返回 `QR_SOURCE_INVALID`，**不显示任何二维码**，提示改用窗口登录；
+4. `MERCHANT_HEADFUL` 默认改为开启（`=0` 可关），保证弹窗和二维码正常渲染；
+5. 新增兜底：`POST /api/auth/browser/open` 打开可见浏览器窗口，用户在里面登录（账号/短信/微信均可），
+   后端轮询 `edper` Cookie，登录后自动进入系统；登录页有「在浏览器窗口中登录」按钮。
+
+**如果扫正确的微信码后手机仍然跳到下载页**：说明美团对该账号关闭了微信网页登录，
+用「在浏览器窗口中登录」即可（窗口里用账号密码/短信完成一次，之后本机记住）。
+

@@ -21,6 +21,8 @@ export interface AuthProvider {
   logout(): Promise<void>
   /** 仅真实通道：返回已登录的页面，采集器复用同一个浏览器上下文 */
   page?(): Promise<Page>
+  /** 仅真实通道：打开一个可见浏览器窗口让用户手动登录（返回待轮询的 challenge） */
+  openLoginWindow?(): Promise<QrChallenge>
   /** 仅真实通道：确保页面在经营宝域名下（采集/保活前调用） */
   ensureReady?(): Promise<Page>
   /** 仅 mock 数据源：模拟一次扫码成功，给自动化测试和本地演示用 */

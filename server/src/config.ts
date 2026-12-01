@@ -41,7 +41,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     adapterVersion: '0.1.0',
     syncIntervalMin: Number(process.env.SYNC_INTERVAL_MIN ?? 15),
     keepAliveMin: Number(process.env.KEEPALIVE_MIN ?? 5),
-    merchantHeadful: process.env.MERCHANT_HEADFUL === '1',
+    merchantHeadful: process.env.MERCHANT_HEADFUL !== '0',
     merchantCdpUrl: process.env.MERCHANT_CDP_URL || undefined,
     merchantAutoAdopt: process.env.MERCHANT_AUTO_ADOPT === '1',
     merchantChannel: process.env.MERCHANT_BROWSER_CHANNEL ?? 'msedge',

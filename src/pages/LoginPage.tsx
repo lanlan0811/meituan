@@ -93,6 +93,25 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
     void startQr()
   }, [tab, qr, startQr])
 
+  const startBrowserLogin = useCallback(async () => {
+    stopPolling()
+    setQrState('loading')
+    setQrError(null)
+    setQrMessage(null)
+    try {
+      const challenge = await api.openBrowserLogin()
+      setQr(challenge)
+      setQrState('ready')
+      setQrMessage(challenge.hint ?? '请在打开的浏览器窗口里完成登录')
+      const expiresAt = new Date(challenge.expiresAt).getTime()
+      setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)))
+      startPolling(challenge.challengeId)
+    } catch (err) {
+      setQrState('error')
+      setQrError(err instanceof ApiError ? err.message : '打开登录窗口失败')
+    }
+  }, [startPolling])
+
   useEffect(() => {
     if (!qr) return
     const timer = window.setInterval(() => {
@@ -234,6 +253,17 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
                 <img className="login__qr" src={qr.image} alt="微信扫码登录二维码" />
               ) : null}
 
+              {!isMock && qr?.source === 'browser-window' ? (
+                <div className="login__demo">
+                  <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M3 9h18" />
+                  </svg>
+                  <span>已打开登录窗口</span>
+                  <p>在窗口里登录一次，之后本机会记住登录态。</p>
+                </div>
+              ) : null}
+
               {qrState === 'scanned' ? (
                 <div className="login__scanned" role="status">
                   <span className="login__spinner" aria-hidden="true" />
@@ -254,17 +284,26 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
             <p className="login__hint">
               {isMock ? (
                 '演示数据源：不会连接美团，也不会出现微信授权。'
+              ) : qr?.source === 'browser-window' ? (
+                <>
+                  已打开浏览器登录窗口，在窗口里登录一次即可
+                  {secondsLeft > 0 ? <span className="login__count">{secondsLeft}s</span> : null}
+                </>
               ) : qrState === 'ready' || qrState === 'scanned' ? (
                 <>
                   请用<strong>微信</strong>扫一扫，扫完在手机上点「允许」
                   {secondsLeft > 0 ? <span className="login__count">{secondsLeft}s</span> : null}
                 </>
               ) : qrState === 'error' ? (
-                '登录页结构可能变了，可改用「账号密码」登录，或点重试。'
+                '扫码没成功，可以改用「账号密码」或「在浏览器窗口中登录」。'
               ) : (
                 qr?.hint ?? '二维码有效期 3 分钟，过期后可刷新'
               )}
             </p>
+
+            {!isMock && qr?.source && qr.source !== 'browser-window' ? (
+              <p className="login__hint login__source">二维码来源：{qr.source}（只认这个域名的登录码）</p>
+            ) : null}
 
             {isMock ? (
               <button
@@ -274,6 +313,17 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
                 disabled={busy || qrState !== 'ready'}
               >
                 模拟扫码成功（演示数据源）
+              </button>
+            ) : null}
+
+            {!isMock ? (
+              <button
+                type="button"
+                className="ts-btn ts-btn--secondary login__mock"
+                onClick={() => void startBrowserLogin()}
+                disabled={busy}
+              >
+                在浏览器窗口中登录（扫码失败时用这个）
               </button>
             ) : null}
 

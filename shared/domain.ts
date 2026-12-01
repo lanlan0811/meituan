@@ -238,10 +238,12 @@ export interface MetaInfo {
 
 export interface QrChallenge {
   challengeId: string
-  /** data URL（image/png 或 image/svg+xml） */
+  /** data URL（image/png 或 image/svg+xml）；窗口登录模式为空 */
   image: string
   expiresAt: string
   hint?: string
+  /** 二维码来源域名，例如 open.weixin.qq.com / browser-window */
+  source?: string
 }
 
 export type QrStatus = 'pending' | 'scanned' | 'confirmed' | 'expired' | 'failed'

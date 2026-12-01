@@ -14,13 +14,15 @@ import { ApiError } from '../api-error'
 import type { AuthProvider, KeepAliveResult } from './provider'
 import { MerchantBrowser } from '../merchant/browser'
 import { detectLoginStage } from './login-detect'
+import { isValidWechatQr } from './qr-source'
 
 interface Selectors {
   loginUrl: string
   homeUrl: string
   loginFrameHost?: string
   wechatTab?: string[]
-  qr: string[]
+  wechatQr?: string[]
+  qr?: string[]
   passwordTab: string[]
   accountInput: string[]
   passwordInput: string[]
@@ -49,6 +51,8 @@ interface QrState {
   popup?: Page
   /** 这个页面是不是为了登录临时开的（确认后可以关掉） */
   temporary?: boolean
+  /** qr=微信扫码；window=在浏览器窗口里手动登录 */
+  mode?: 'qr' | 'window'
 }
 
 interface ChallengeState {
@@ -141,8 +145,8 @@ export class MerchantAuthProvider implements AuthProvider {
       throw new ApiError('LOGIN_PAGE_CHANGED', '没找到经营宝登录框（epassport iframe），登录页可能改版了')
     }
 
-    // 微信登录会新开弹窗；不弹窗时兜底在当前页里找二维码
-    const popupPromise = context.waitForEvent('page', { timeout: 10_000 }).catch(() => null)
+    // 微信登录会新开弹窗；拿不到弹窗或弹窗里的码不合法，就直接报错，绝不回退到登录页（那里是下载 App 的码）
+    const popupPromise = context.waitForEvent('page', { timeout: 12_000 }).catch(() => null)
     const clicked = await this.clickInFrameRetry(frame, this.selectors.wechatTab ?? ['text=微信登录'], 12_000)
     if (!clicked) {
       await this.safeClose(page)
@@ -150,32 +154,142 @@ export class MerchantAuthProvider implements AuthProvider {
     }
 
     const popup = (await popupPromise) ?? undefined
-    const qrPage = popup ?? page
-    await qrPage.waitForTimeout(2500)
-
-    const qr = await this.pickInPage(qrPage, this.selectors.qr)
-    if (!qr) {
-      await this.safeClose(popup ?? page)
-      if (popup) await this.safeClose(page)
-      throw new ApiError('LOGIN_PAGE_CHANGED', '没截到微信登录二维码，登录页可能改版了')
+    if (!popup) {
+      await this.safeClose(page)
+      throw new ApiError(
+        'QR_SOURCE_INVALID',
+        '微信登录弹窗没有打开（当前可能是无界面模式）。请改用「在浏览器窗口中登录」，或设置 MERCHANT_HEADFUL=1 后重试',
+      )
     }
 
-    const buffer = await qr.screenshot({ type: 'png' })
+    const captured = await this.waitWechatQr(popup, 15_000)
+    if (!captured) {
+      await this.safeClose(popup)
+      await this.safeClose(page)
+      throw new ApiError(
+        'QR_SOURCE_INVALID',
+        '没拿到微信登录码（只接受 open.weixin.qq.com 的登录二维码）。请改用「在浏览器窗口中登录」',
+      )
+    }
+
+    const buffer = await captured.locator.screenshot({ type: 'png' })
     const createdAt = Date.now()
     const id = randomUUID()
-    this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + QR_TTL_MS, page, popup, temporary: true })
+    this.qrStates.set(id, {
+      id,
+      createdAt,
+      expiresAt: createdAt + QR_TTL_MS,
+      page,
+      popup,
+      temporary: true,
+      mode: 'qr',
+    })
 
     return {
       challengeId: id,
       image: `data:image/png;base64,${buffer.toString('base64')}`,
       expiresAt: new Date(createdAt + QR_TTL_MS).toISOString(),
       hint: '请用微信扫码，扫完后在手机上确认登录',
+      source: 'open.weixin.qq.com',
     }
+  }
+
+  /** 打开一个可见浏览器窗口，让用户在里面完成登录（账号/短信/微信都行），后端只等登录态 */
+  async openLoginWindow(): Promise<QrChallenge> {
+    const context = await this.browser.ensure()
+    const page = await context.newPage()
+    await page.goto(this.loginUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => {})
+    await page.bringToFront().catch(() => {})
+
+    const id = randomUUID()
+    const createdAt = Date.now()
+    this.qrStates.set(id, {
+      id,
+      createdAt,
+      expiresAt: createdAt + 3 * 60_000,
+      page,
+      temporary: true,
+      mode: 'window',
+    })
+    return {
+      challengeId: id,
+      image: '',
+      expiresAt: new Date(createdAt + 3 * 60_000).toISOString(),
+      hint: '请在打开的浏览器窗口里完成登录（账号密码 / 短信 / 微信均可），登录后会自动进入系统',
+      source: 'browser-window',
+    }
+  }
+
+  /** 在微信弹窗里等二维码真正加载出来，并校验来源（域名 + 路径 + 尺寸） */
+  private async waitWechatQr(
+    popup: Page,
+    timeoutMs: number,
+  ): Promise<{ locator: import('playwright-core').Locator; source: string } | null> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const host = (() => {
+        try {
+          return new URL(popup.url()).hostname
+        } catch {
+          return ''
+        }
+      })()
+      for (const frame of popup.frames()) {
+        const locator = frame.locator(this.selectors.wechatQr?.[0] ?? "img[src^='/connect/qrcode']").first()
+        if ((await locator.count()) === 0) continue
+        const info = await locator
+          .evaluate((img) => {
+            const element = img as HTMLImageElement
+            const rect = element.getBoundingClientRect()
+            return {
+              src: element.getAttribute('src') ?? '',
+              naturalWidth: element.naturalWidth,
+              visible: rect.width > 0 && rect.height > 0 && element.complete,
+            }
+          })
+          .catch(() => null)
+        if (!info || !info.visible) continue
+        const valid = isValidWechatQr({ host, src: info.src, naturalWidth: info.naturalWidth })
+        if (valid) return { locator, source: host }
+      }
+      await popup.waitForTimeout(500)
+    }
+    return null
   }
 
   async pollQr(challengeId: string): Promise<QrStatusResponse> {
     const state = this.qrStates.get(challengeId)
     if (!state) return { status: 'expired', message: '二维码已过期，请刷新' }
+
+    // 窗口登录模式：用户可能在任何页面完成登录，只要 Cookie + URL 对上就算成功
+    if (state.mode === 'window') {
+      if (await this.hasLoginCookie()) {
+        try {
+          const context = await this.browser.ensure()
+          const logged = context.pages().find((page) => /e\.dianping\.com\/app\/merchant-platform/.test(page.url()))
+          if (logged) {
+            this.qrStates.delete(challengeId)
+            await this.persistStorageState()
+            const account = await this.readAccount(logged)
+            await this.cleanup(state)
+            await this.ensureReady().catch(() => {})
+            return { status: 'confirmed', account, message: '登录成功' }
+          }
+        } catch {
+          // 页面可能正在跳转，下一轮再试
+        }
+      }
+      if (Date.now() > state.expiresAt) {
+        this.qrStates.delete(challengeId)
+        await this.cleanup(state)
+        return { status: 'expired', message: '登录窗口已超时，请重新打开' }
+      }
+      if (state.page.isClosed()) {
+        this.qrStates.delete(challengeId)
+        return { status: 'failed', message: '登录窗口已关闭，请重新打开' }
+      }
+      return { status: 'pending', hint: '请在浏览器窗口里完成登录' }
+    }
 
     if (await this.isLoggedIn(state.page)) {
       this.qrStates.delete(challengeId)
@@ -304,16 +418,6 @@ export class MerchantAuthProvider implements AuthProvider {
     for (const selector of selectors) {
       const locator = frame.locator(selector).first()
       if ((await locator.count()) > 0 && (await locator.isVisible().catch(() => false))) return locator
-    }
-    return null
-  }
-
-  private async pickInPage(page: Page, selectors: string[]) {
-    const direct = await this.pickInFrame(page.mainFrame(), selectors)
-    if (direct) return direct
-    for (const frame of page.frames()) {
-      const found = await this.pickInFrame(frame, selectors)
-      if (found) return found
     }
     return null
   }
