@@ -332,6 +332,8 @@ img, svg{vertical-align: middle;}
 .ms-todo__hint{font-size:var(--ts-fs-xs);color:var(--ts-color-text-muted)}
 .ms-todo__arrow{margin-left:auto;color:var(--ts-color-text-muted);display:inline-flex}
 .ms-todo__arrow .ts-icon{width:14px;height:14px}
+/* 表格容器：宽度不够时横向滚动，而不是被 .ms-card 的 overflow:hidden 把右侧列裁掉（裁掉=数据看不见） */
+.ms-scroll{overflow-x:auto;overflow-y:hidden}
 .ms-table{width:100%;border-collapse:collapse;font-size:var(--ts-fs-md)}
 .ms-table th{padding:var(--ts-space-2) var(--ts-space-3);text-align:left;font-size:var(--ts-fs-xs);font-weight:var(--ts-weight-medium);color:var(--ts-color-text-muted);letter-spacing:.06em;border-bottom:1px solid var(--ts-color-border-default);white-space:nowrap}
 .ms-table td{padding:var(--ts-space-2) var(--ts-space-3);border-bottom:1px solid var(--ts-color-border-subtle);vertical-align:middle;height:46px}
@@ -380,7 +382,9 @@ img, svg{vertical-align: middle;}
 .ms-notice__hint{font-size:var(--ts-fs-xs);color:var(--ts-color-text-muted);margin-top:var(--ts-space-1)}
 .ms-notice__actions{display:flex;gap:var(--ts-space-2);flex-wrap:wrap}
 .ms-stores{min-width:600px}
-.ms-row{display:grid;grid-template-columns:24px minmax(0,1fr) 104px 54px 44px 36px;align-items:center;gap:var(--ts-space-3);padding:var(--ts-space-3) var(--ts-space-5);border-top:1px solid var(--ts-color-border-subtle)}
+/* 列数必须与 StoresPage 的一行 7 个子元素对齐（序号 / 门店 / 3 个指标 / 2 个图标入口），
+   少一列会把第二个图标挤到下一行，行高翻倍且图标跑到左侧孤立显示 */
+.ms-row{display:grid;grid-template-columns:24px minmax(0,1fr) 104px 54px 44px 36px 36px;align-items:center;gap:var(--ts-space-3);padding:var(--ts-space-3) var(--ts-space-5);border-top:1px solid var(--ts-color-border-subtle)}
 .ms-row:first-child{border-top:0}
 .ms-row:hover{background:var(--ts-color-bg-canvas)}
 .ms-row__no{font-family:var(--ts-font-mono);font-size:var(--ts-fs-xs);color:var(--ts-color-text-muted)}
@@ -540,6 +544,15 @@ td:hover .ms-cell{border-color:var(--ts-color-border-focus)}
 @media (max-width:1080px){.ms-matrix{min-width:720px}}
 @media (max-width:760px){.ms-split--two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:760px){.ms-align{padding:var(--ts-space-3) var(--ts-space-4)}}
+
+/* ---------- 1081–1280px：双列会把表格挤到 600px 以下 ----------
+   1366 屏 125% 缩放、1280 宽笔记本、以及窗口被拖窄时都落在这个区间：
+   两列一旦并排，左侧表格的右侧列既滚不动、又被 .ms-card 的 overflow:hidden 裁掉（数据直接看不见）。
+   所以这一段先堆成单列；≥1281px 仍保留双列。
+   放在这里（所有 .ms-split--* 基线与 1080 断点之后）是为了让层叠顺序天然胜出。 */
+@media (max-width:1280px){
+  .ms-split--stores,.ms-split--trend,.ms-split--reviews,.ms-split--detail{grid-template-columns:minmax(0,1fr)}
+}
 
 /* ---------- 页面作用域：同名类在不同页面语义不同 ---------- */
 /* schedule */

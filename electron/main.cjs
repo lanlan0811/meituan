@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, screen, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -6,6 +6,27 @@ const isDev = process.argv.includes('--dev')
 const DEV_URL = 'http://localhost:5173'
 const RENDERER_DIR = path.join(__dirname, '..', 'dist')
 const APP_ORIGIN = 'app://local'
+
+/** 理想窗口尺寸（1440×900 是设计稿基准），最小尺寸是不能压过它太多的可用下限 */
+const PREFERRED_SIZE = { width: 1440, height: 900 }
+const MIN_SIZE = { width: 1180, height: 720 }
+
+/**
+ * 按主屏工作区裁剪窗口尺寸：
+ * 1366×768 这类小屏上 1440×900 会跑到屏幕外（右侧/底部内容永远够不着，也没有滚动条能救），
+ * 所以宽高与最小宽高都取「工作区」和设计尺寸的较小值。
+ */
+function fitToWorkArea() {
+  const { workAreaSize } = screen.getPrimaryDisplay()
+  const width = Math.min(PREFERRED_SIZE.width, workAreaSize.width)
+  const height = Math.min(PREFERRED_SIZE.height, workAreaSize.height)
+  return {
+    width,
+    height,
+    minWidth: Math.min(MIN_SIZE.width, width),
+    minHeight: Math.min(MIN_SIZE.height, height),
+  }
+}
 
 // 渲染层用自定义协议 app://local/... 加载，而不是 file://：
 // Vite 构建产物是 ES module + 相对资源，file:// 下 origin 为 null，Chromium 会按 CORS
@@ -46,10 +67,7 @@ function registerAppProtocol() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1180,
-    minHeight: 720,
+    ...fitToWorkArea(),
     backgroundColor: '#fafafa',
     title: '管理系统',
     show: false,
