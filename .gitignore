@@ -76,3 +76,7 @@ server/.data*/
 # M0 探测产物（含门店业务数据，本地保留即可）
 docs/probe/
 
+
+# 探测脚本在 server 目录运行时可能生成的产物
+server/docs/
+
