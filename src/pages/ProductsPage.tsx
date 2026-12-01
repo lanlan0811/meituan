@@ -3,6 +3,8 @@ import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
 import { Tabs } from '../components/Tabs'
 import { usePrices, useProducts, useStores } from '../data/hooks'
 import { formatPrice } from '../data/mock'
+import { runSyncFlow } from '../data/api'
+import { ApiError } from '../data/client'
 import { useToast } from '../store/ToastStore'
 
 type TabKey = 'list' | 'matrix'
@@ -16,6 +18,7 @@ const STOCK_BREAKDOWN: Record<string, string> = {
 export function ProductsPage() {
   const { showToast } = useToast()
   const [tab, setTab] = useState<TabKey>('list')
+  const [syncing, setSyncing] = useState(false)
   const productsQuery = useProducts()
   const pricesQuery = usePrices()
   const storesQuery = useStores()
@@ -47,6 +50,22 @@ export function ProductsPage() {
   const gap = prices.maxGap
   const readOnly = (what: string) => showToast(`只读模式：${what}不会提交到美团`)
 
+  const syncNow = async () => {
+    if (syncing) return
+    setSyncing(true)
+    try {
+      const run = await runSyncFlow()
+      const failure = run.modules.find((item) => item.error)?.error
+      showToast(run.status === 'failed' ? failure ?? '同步失败' : `已同步 ${run.modules.length} 个模块`)
+      await productsQuery.refetch()
+      await storesQuery.refetch()
+    } catch (error) {
+      showToast(error instanceof ApiError ? error.message : '同步失败')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
   return (
     <>
       <div className="ms-top">
@@ -60,13 +79,14 @@ export function ProductsPage() {
           <button
             type="button"
             className="ts-btn ts-btn--secondary"
-            onClick={() => readOnly('同步商品')}
+            onClick={() => void syncNow()}
+            disabled={syncing}
           >
             <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 11a8 8 0 1 0-2.3 5.7" />
               <path d="M20 4v7h-7" />
             </svg>
-            <span>无损同步</span>
+            <span>{syncing ? '同步中…' : '同步商品'}</span>
           </button>
           <button
             type="button"

@@ -1,4 +1,5 @@
 import type { ProductItem } from '../../../shared/domain'
+import { ApiError } from '../api-error'
 import { MerchantApi } from '../merchant/api'
 import type { Collector, CollectorContext, RawCapture } from './types'
 
@@ -102,19 +103,26 @@ export const productsCollector: Collector = {
       if (all.length >= total || list.length === 0) break
     }
 
-    const counts = await api.call<DealCountResponse>(
-      '/gateway/v1/scp/dzbiz/api/merchant/united/dealgroup/queryDealCount',
-      { method: 'POST', body: { shopIds: ['0'] } },
-    )
+    // 状态统计接口不稳定（偶发 605），只当附加信息，失败不影响商品数据
+    const counts = await api
+      .call<DealCountResponse>('/gateway/v1/scp/dzbiz/api/merchant/united/dealgroup/queryDealCount', {
+        method: 'POST',
+        body: { shopIds: ['0'] },
+      })
+      .catch(() => null)
 
     const items = all.map(toProductItem)
+    if (items.length === 0) {
+      // 空列表通常是接口打到错误域名/登录态失效：不要覆盖已有商品快照
+      throw new ApiError('UPSTREAM_FAILED', 'product/list 没有返回上架商品（可能是登录态失效），本次不同步商品')
+    }
     const warnings: string[] = []
-    if (counts.data) {
+    const countsData = counts?.data
+    if (countsData) {
       warnings.push(
-        `商品状态：上架 ${counts.data.onlineCount ?? items.length} / 下架 ${counts.data.offlineCount ?? 0} / 草稿 ${counts.data.draftCount ?? 0}（当前只采上架）`,
+        `商品状态：上架 ${countsData.onlineCount ?? items.length} / 下架 ${countsData.offlineCount ?? 0} / 草稿 ${countsData.draftCount ?? 0}（当前只采上架）`,
       )
     }
-    if (items.length === 0) warnings.push('product/list 没有返回上架商品')
 
     return {
       snapshots: [{ key: 'products', value: items }],

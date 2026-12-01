@@ -1,4 +1,5 @@
 import type { StoreRow, StoreSettings, SyncLogEntry } from '../../../shared/domain'
+import { ApiError } from '../api-error'
 import { MerchantApi } from '../merchant/api'
 import type { Collector, CollectorContext, RawCapture } from './types'
 import { fetchMerchantShops } from './reviews'
@@ -23,6 +24,13 @@ export const storesCollector: Collector = {
   async collect({ page, now }: CollectorContext) {
     const api = new MerchantApi(page, 'stores')
     const shops = await fetchMerchantShops(api)
+    // 接口异常会返回空列表：此时不能把已有门店快照覆盖成 0 家，直接失败保住旧数据
+    if (shops.length === 0) {
+      throw new ApiError(
+        'UPSTREAM_FAILED',
+        'shopinfo 没有返回任何门店（通常是登录态失效或页面停在登录域），本次不同步门店数据',
+      )
+    }
     const ids = shops.map((shop) => Number(shop.id)).filter((id) => Number.isFinite(id) && id > 0)
 
     const dataList = await api.call<DataListResponse>('/gateway/merchant/review/shop/dataList', {

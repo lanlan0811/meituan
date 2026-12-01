@@ -25,6 +25,8 @@ export interface AuthProvider {
   openLoginWindow?(): Promise<QrChallenge>
   /** 仅真实通道：确保页面在经营宝域名下（采集/保活前调用） */
   ensureReady?(): Promise<Page>
+  /** 仅真实通道：当前登录态是否仍然有效（用于会话自愈，不必让用户重新登录） */
+  verifySession?(): Promise<boolean>
   /** 仅 mock 数据源：模拟一次扫码成功，给自动化测试和本地演示用 */
   confirmQr?(challengeId: string): Promise<void>
   /** 仅 mock 数据源：只标记「已扫码」，不完成登录（用于验证「已扫码」提示） */

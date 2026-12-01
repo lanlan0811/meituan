@@ -144,7 +144,7 @@ describe('真实通道同步编排', () => {
     expect(run.modules[0]?.warnings?.join(' ')).toContain('重试')
   })
 
-  it('采集器未实现：模块 failed 且给出 M0 指引', async () => {
+  it('采集器未实现：模块 skipped，整次同步仍然判成功', async () => {
     const { service } = makeService({
       module: 'stores',
       pagePath: '/store',
@@ -155,7 +155,9 @@ describe('真实通道同步编排', () => {
       },
     })
     const run = await service.run(['stores'])
-    expect(run.status).toBe('failed')
-    expect(run.modules[0]?.error).toContain('probe:merchant')
+    // 未接入 != 失败：否则界面会一直报「最近一次同步失败」，把成功的数据也否定掉
+    expect(run.status).toBe('done')
+    expect(run.modules[0]?.status).toBe('skipped')
+    expect(run.modules[0]?.warnings?.join(' ')).toContain('尚未接入')
   })
 })

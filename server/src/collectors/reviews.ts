@@ -130,6 +130,9 @@ export const reviewsCollector: Collector = {
   async collect({ page, now }: CollectorContext) {
     const api = new MerchantApi(page, 'reviews')
     const shops = await fetchMerchantShops(api)
+    if (shops.length === 0) {
+      throw new Error('shopinfo 没有返回门店（登录态可能已失效），本次不同步评价')
+    }
     const shopIds = shops.map((shop) => Number(shop.id)).filter((id) => Number.isFinite(id) && id > 0)
     const storeNames = new Map(shops.map((shop) => [String(shop.id), shop.name]))
 

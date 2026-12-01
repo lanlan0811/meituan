@@ -139,9 +139,12 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const lastSyncLabel = lastSync
     ? new Date(lastSync).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
     : '—'
-  // 登录失效有专门的横幅；「采集器未实现」属于开发期信息，不往告警条上堆
+  // 登录失效有专门的横幅；「采集器未实现 / 尚未接入」属于开发期信息，不往告警条上堆
   const syncWarnings = (meta?.warnings ?? []).filter(
-    (item) => !item.includes('登录已失效') && !item.includes('采集器未实现'),
+    (item) =>
+      !item.includes('登录已失效') &&
+      !item.includes('采集器未实现') &&
+      !item.includes('尚未接入，已跳过'),
   )
 
   const runSync = useCallback(async () => {
@@ -155,15 +158,22 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
         current = await api.syncRun(current.runId)
       }
       if (current.status === 'failed') {
-        const firstError = current.modules.find((item) => item.error)?.error
-        showToast(firstError ?? '同步失败，请查看同步记录')
+        const errors = current.modules.filter((item) => item.error)
+        // 采集器未实现属于开发期信息，不该盖住真正的失败原因
+        const real = errors.find((item) => !String(item.error).includes('采集器未实现'))
+        showToast(real?.error ?? errors[0]?.error ?? '同步失败，请查看同步记录')
       } else {
         const warnings = current.modules.flatMap((item) => item.warnings ?? [])
         showToast(warnings[0] ?? '已同步最新数据')
       }
       await queryClient.invalidateQueries()
     } catch (error) {
-      showToast(error instanceof ApiError ? error.message : '同步失败')
+      if (error instanceof ApiError && (error.code === 'NEEDS_REAUTH' || error.code === 'NOT_LOGGED_IN')) {
+        showToast('经营宝登录已失效，请点左下角「重新登录」')
+        queryClient.invalidateQueries({ queryKey: ['session'] })
+      } else {
+        showToast(error instanceof ApiError ? error.message : '同步失败')
+      }
     } finally {
       setSyncing(false)
     }

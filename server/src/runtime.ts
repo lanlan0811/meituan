@@ -12,13 +12,15 @@ export function startBackground(ctx: AppContext): () => void {
 
   const keepAliveTimer = setInterval(() => {
     void (async () => {
-      if (!ctx.session.isActive()) return
       const result = await ctx.provider.keepAlive()
       if (result.ok) {
         keepAliveFailures = 0
-        ctx.session.touch()
+        // 之前被误判失效、但 Cookie 其实还在：自动恢复，不用用户重新登录
+        if (!ctx.session.isActive()) ctx.session.login(ctx.session.account() ?? { name: '美团经营宝', storeCount: 0 })
+        else ctx.session.touch()
         return
       }
+      if (!ctx.session.isActive()) return
       keepAliveFailures += 1
       if (keepAliveFailures >= 3) {
         ctx.session.markExpired()

@@ -20,6 +20,8 @@ export function summarizeSyncWarnings(run: SyncRunSummaryInput | null | undefine
     }
   }
   for (const module of run.modules) {
+    // 跳过模块只提示一句「未接入」，不要把每个模块的噪音堆到告警条
+    if (module.status === 'skipped') continue
     for (const warning of module.warnings ?? []) {
       if (!out.includes(warning)) out.push(warning)
     }

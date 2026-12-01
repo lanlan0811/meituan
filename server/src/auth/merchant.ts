@@ -77,6 +77,7 @@ export class MerchantAuthProvider implements AuthProvider {
   private readonly selectors = loadSelectors()
   private readonly qrStates = new Map<string, QrState>()
   private readonly challenges = new Map<string, ChallengeState>()
+  private lastNavigateAt = 0
 
   constructor(
     private readonly browser: MerchantBrowser,
@@ -91,15 +92,23 @@ export class MerchantAuthProvider implements AuthProvider {
     return this.browser.page()
   }
 
-  /** 采集/保活前调用：保证当前页面在经营宝域名下（否则相对路径 fetch 会失败） */
+  /** 采集/保活前调用：把页面带回经营宝后台（DOM 相关流程需要）；本次会话仍有效时不再重复导航 */
   async ensureReady(): Promise<Page> {
     const page = await this.browser.page()
-    if (!/e\.dianping\.com/.test(page.url())) {
-      await page
-        .goto(this.selectors.homeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-        .catch(() => {})
-    }
+    const onMerchant = /^https:\/\/e\.dianping\.com\//.test(page.url())
+    if (onMerchant) return page
+    // 避免每次同步都导航一遍（页面可能被重定向到 biz-choice，域名仍是 ecom）
+    if (Date.now() - this.lastNavigateAt < 60_000) return page
+    this.lastNavigateAt = Date.now()
+    await page
+      .goto(this.selectors.homeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+      .catch(() => {})
     return page
+  }
+
+  /** 会话是否仍然有效（只认登录 Cookie，不依赖页面停在哪个域名） */
+  async verifySession(): Promise<boolean> {
+    return this.hasLoginCookie()
   }
 
   async startQr(): Promise<QrChallenge> {
@@ -360,13 +369,16 @@ export class MerchantAuthProvider implements AuthProvider {
     return this.afterSubmit(page, frame)
   }
 
+  /** 保活：Cookie 还在就是活的；Cookie 没了才去后台试一次（避免每分钟无谓导航） */
   async keepAlive(): Promise<KeepAliveResult> {
     try {
+      if (await this.hasLoginCookie()) return { ok: true }
       const page = await this.browser.page()
       await page.goto(this.selectors.homeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-      await page.waitForTimeout(1200)
-      if (await this.isLoggedIn(page)) return { ok: true }
-      return { ok: false, reason: '经营宝把页面踢回了登录页' }
+      await page.waitForTimeout(1500)
+      this.lastNavigateAt = Date.now()
+      if (await this.hasLoginCookie()) return { ok: true }
+      return { ok: false, reason: '经营宝登录 Cookie 已失效（需要重新登录）' }
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) }
     }
@@ -472,14 +484,10 @@ export class MerchantAuthProvider implements AuthProvider {
 
   private async isLoggedIn(page: Page): Promise<boolean> {
     try {
-      const context = await this.browser.ensure()
       const url = page.url()
-      // 必须真的回到经营宝后台；登录页（ecom/epassport/bizaccount）都不算
-      if (!/e\.dianping\.com\/app\/merchant-platform/.test(url)) return false
-      const cookies = await context.cookies('https://e.dianping.com')
-      const names = new Set(cookies.map((cookie) => cookie.name))
-      // 只认真正的登录态 Cookie；_lxsdk/dianping 这类埋点 Cookie 未登录也存在，不能作为依据
-      return (this.selectors.loginCookieNames ?? ['dper', 'dper2']).some((name) => names.has(name))
+      // 停在账号密码/微信授权页不算登录；其余情况（含选择门店页）只要 Cookie 在就算
+      if (/login\.html|epassport\.meituan\.com|\/portal\/login|\/connect\/qrcode/i.test(url)) return false
+      return this.hasLoginCookie()
     } catch {
       return false
     }

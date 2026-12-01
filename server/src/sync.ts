@@ -135,7 +135,13 @@ export class SyncService {
     }
 
     if (!this.deps.session.isActive()) {
-      throw new ApiError('NEEDS_REAUTH', '经营宝未登录或会话失效，无法采集')
+      // 会话被误判失效时先自愈：Cookie 还在就不该逼用户重新登录
+      const stillValid = await this.deps.provider.verifySession?.().catch(() => false)
+      if (stillValid) {
+        this.deps.session.login(this.deps.session.account() ?? { name: '美团经营宝', storeCount: 0 })
+      } else {
+        throw new ApiError('NEEDS_REAUTH', '经营宝未登录或会话失效，请重新登录后再同步')
+      }
     }
 
     const page = (await this.deps.provider.ensureReady?.()) ?? (await this.deps.provider.page?.())
@@ -152,11 +158,13 @@ export class SyncService {
     for (const module of modules) {
       const collector = this.deps.collectors?.(module) ?? getCollector(module)
       if (!collector || !collector.implemented) {
+        // 未接入的模块是「跳过」，不是失败：否则整次同步会被判 failed，
+        // 界面就报「最近一次同步失败」，把真正成功的数据也一起否定了
         results.push({
           module,
-          status: 'failed',
+          status: 'skipped',
           rawCount: 0,
-          error: `${module}：采集器未实现（先 pnpm probe:merchant 抓一次真实接口，见 docs/merchant-map.md）`,
+          warnings: [`${module}：该模块尚未接入，已跳过`],
         })
         continue
       }

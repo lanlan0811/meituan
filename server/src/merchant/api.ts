@@ -8,10 +8,18 @@ export interface ApiCallOptions {
   body?: unknown
 }
 
+/** 经营宝业务接口都在这个域下（登录页在 ecom/epassport，不能用页面 origin 拼 URL） */
+export const MERCHANT_API_ORIGIN = 'https://e.dianping.com'
+
 /**
- * 在已登录页面里直接调经营宝接口：
- * 同源 fetch 自动带 Cookie；这些 gateway 接口实测不校验 mtgsig（只要 Cookie 有效），
- * 所以不依赖页面 DOM，纯 API 取数。
+ * 调经营宝接口（不依赖页面 DOM，纯 API 取数）。
+ *
+ * 两条通道：
+ * 1. `context.request`（首选）：复用浏览器 Cookie，不受页面域名与 CORS 限制；
+ * 2. 页面内 `fetch`（兜底）：页面当前就在 e.dianping.com 时同源可用。
+ *
+ * ⚠️ base URL 固定 e.dianping.com：登录后页面可能停在 ecom.meituan.com，
+ * 用页面 origin 拼路径会全部返回 602/404（曾把门店/商品写成空数组）。
  */
 export class MerchantApi {
   constructor(
@@ -21,27 +29,8 @@ export class MerchantApi {
 
   async call<T>(path: string, options: ApiCallOptions = {}): Promise<T> {
     const method = options.method ?? 'GET'
-    // 相对路径在 about:blank / 非经营宝页面里会 fetch 失败，统一补成绝对 URL
-    let origin = 'https://e.dianping.com'
-    try {
-      origin = new URL(this.page.url()).origin
-    } catch {
-      // 页面还没导航，用默认域名
-    }
-    const absolute = /^https?:\/\//.test(path) ? path : `${origin}${path}`
-    const result = await this.page.evaluate(
-      async ({ url, method, body }) => {
-        const response = await fetch(url, {
-          method,
-          credentials: 'include',
-          headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        })
-        const text = await response.text()
-        return { status: response.status, text }
-      },
-      { url: absolute, method, body: options.body },
-    )
+    const absolute = /^https?:\/\//.test(path) ? path : `${MERCHANT_API_ORIGIN}${path}`
+    const result = await this.send(absolute, method, options.body)
 
     const raw = this.toRaw(path, method, result.status, result.text)
     if (result.status >= 400) {
@@ -53,12 +42,68 @@ export class MerchantApi {
     } catch {
       throw new Error(`${method} ${path} 返回的不是 JSON`)
     }
-    const envelope = json as { code?: number; msg?: string; success?: boolean }
-    if (typeof envelope.code === 'number' && envelope.code !== 200 && envelope.code !== 10000) {
-      throw new Error(`${method} ${path} → ${envelope.code} ${envelope.msg ?? ''}`)
+    const envelope = json as {
+      code?: number
+      msg?: unknown
+      status?: number
+      message?: string
+      success?: boolean
+    }
+    const code = typeof envelope.code === 'number' ? envelope.code : envelope.status
+    if (typeof code === 'number' && code !== 200 && code !== 10000) {
+      const detail = typeof envelope.msg === 'string' ? envelope.msg : envelope.message
+      throw new Error(`${method} ${path} → ${code} ${detail ?? ''}`)
     }
     this.raw.push(raw)
     return json as T
+  }
+
+  private async send(url: string, method: string, body: unknown): Promise<{ status: number; text: string }> {
+    // 1) 首选页面内 fetch：走渲染进程的真实请求指纹，风控接口（recentStats 等）只认这条
+    await this.ensureApiPage()
+    const fromPage = await this.page
+      .evaluate(
+        async ({ url, method, body }) => {
+          const response = await fetch(url, {
+            method,
+            credentials: 'include',
+            headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+          return { status: response.status, text: await response.text() }
+        },
+        { url, method, body },
+      )
+      .catch(() => null)
+    if (fromPage && fromPage.status < 400) return fromPage
+
+    // 2) 兜底 context.request（不受 CORS/页面域名限制，但部分接口会被 WAF 拦）
+    try {
+      const context = this.page.context()
+      const response =
+        method === 'POST'
+          ? await context.request.post(url, {
+              data: body ?? {},
+              headers: { 'content-type': 'application/json' },
+              timeout: 30_000,
+            })
+          : await context.request.get(url, { timeout: 30_000 })
+      return { status: response.status(), text: await response.text() }
+    } catch (error) {
+      if (fromPage) return fromPage
+      throw error
+    }
+  }
+
+  /** 页面必须停在 e.dianping.com，页面内 fetch 才是同源、才带得上风控需要的上下文 */
+  private async ensureApiPage(): Promise<void> {
+    if (/^https:\/\/e\.dianping\.com\//.test(this.page.url())) return
+    await this.page
+      .goto(`${MERCHANT_API_ORIGIN}/app/merchant-platform`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      })
+      .catch(() => {})
   }
 
   /** 取走本次采集产生的原始响应（落 raw_payload 用） */

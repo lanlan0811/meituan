@@ -34,16 +34,14 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     seedMockSnapshots(snapshots)
   }
 
-  // 真实通道：如果本机还留着有效登录态（profile/storageState 的 edper），启动即为已登录
+  // 真实通道：本机还留着有效登录 Cookie（edper）就直接认为已登录，不必每次启动都重新扫码
   // 测试环境不碰真实浏览器，避免拖慢/污染单测
   if (config.dataSource === 'merchant-web' && process.env.NODE_ENV !== 'test') {
     try {
-      const page = await provider.ensureReady?.()
-      if (page && /e\.dianping\.com\/app\/merchant-platform/.test(page.url())) {
-        session.login({ name: '美团经营宝', storeCount: 0 })
-      }
+      const valid = await provider.verifySession?.()
+      if (valid) session.login({ name: '美团经营宝', storeCount: 0 })
     } catch {
-      // 没登录/浏览器起不来就保持未登录，前端会显示登录页
+      // 浏览器起不来就保持未登录，前端会显示登录页
     }
   }
 
