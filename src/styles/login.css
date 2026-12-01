@@ -190,6 +190,14 @@
   background: var(--ts-color-status-danger-bg);
   color: var(--ts-color-status-danger);
   font-size: var(--ts-fs-sm);
+  overflow-wrap: anywhere;
+  max-height: 140px;
+  overflow: auto;
+}
+.login__qrexpired span {
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow: auto;
 }
 .login__tips {
   margin: 0;

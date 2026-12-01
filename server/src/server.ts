@@ -64,10 +64,12 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     if (known.statusCode === 415) {
       return reply.code(415).send({ error: { code: 'BAD_REQUEST', message: '请求体需要是 JSON' } })
     }
+    const raw = error instanceof Error ? error.message : '服务器内部错误'
     return reply.code(known.statusCode ?? 500).send({
       error: {
         code: known.statusCode && known.statusCode < 500 ? 'BAD_REQUEST' : 'INTERNAL',
-        message: error instanceof Error ? error.message : '服务器内部错误',
+        // Playwright 的启动失败日志可能上千行，直接回给前端会把页面撑爆，只留首行关键信息
+        message: raw.length > 240 ? `${raw.slice(0, 240)}…` : raw,
       },
     })
   })

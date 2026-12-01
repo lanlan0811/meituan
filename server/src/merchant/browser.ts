@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
+import { ApiError } from '../api-error'
 
 export interface BrowserOptions {
   userDataDir: string
@@ -31,11 +32,16 @@ export class MerchantBrowser {
   async ensure(): Promise<BrowserContext> {
     if (this.context) return this.context
 
-    if (this.options.cdpUrl) {
-      const browser = await chromium.connectOverCDP(this.options.cdpUrl)
-      this.context = browser.contexts()[0] ?? (await browser.newContext())
-      this.connectedViaCdp = true
-      return this.context
+    const cdpUrl = this.options.cdpUrl ?? (await detectDebugPort())
+    if (cdpUrl) {
+      try {
+        const browser = await chromium.connectOverCDP(cdpUrl)
+        this.context = browser.contexts()[0] ?? (await browser.newContext())
+        this.connectedViaCdp = true
+        return this.context
+      } catch (error) {
+        throw launchError(error, `连接调试端口 ${cdpUrl} 失败`)
+      }
     }
 
     const profileDir = path.join(this.options.userDataDir, 'chromium-profile')
@@ -46,15 +52,19 @@ export class MerchantBrowser {
         ? this.options.storageStatePath
         : undefined
 
-    this.context = await chromium.launchPersistentContext(profileDir, {
-      channel: this.options.channel,
-      headless: this.options.headless,
-      viewport: { width: 1280, height: 820 },
-      locale: 'zh-CN',
-      timezoneId: 'Asia/Shanghai',
-      args: ['--disable-blink-features=AutomationControlled'],
-      ...(storageState ? { storageState } : {}),
-    })
+    try {
+      this.context = await chromium.launchPersistentContext(profileDir, {
+        channel: this.options.channel,
+        headless: this.options.headless,
+        viewport: { width: 1280, height: 820 },
+        locale: 'zh-CN',
+        timezoneId: 'Asia/Shanghai',
+        args: ['--disable-blink-features=AutomationControlled'],
+        ...(storageState ? { storageState } : {}),
+      })
+    } catch (error) {
+      throw launchError(error, '经营宝浏览器启动失败')
+    }
     return this.context
   }
 
@@ -80,6 +90,39 @@ export class MerchantBrowser {
     await this.context?.close()
     this.context = undefined
   }
+}
+
+const DEFAULT_CDP_URL = 'http://127.0.0.1:9222'
+
+/** 没有显式配 MERCHANT_CDP_URL 时，自动复用本机 9222 调试端口（比如用户在用的登录窗口） */
+async function detectDebugPort(): Promise<string | undefined> {
+  if (process.env.MERCHANT_CDP_AUTODETECT === '0') return undefined
+  try {
+    const response = await fetch(`${DEFAULT_CDP_URL}/json/version`, { signal: AbortSignal.timeout(800) })
+    if (response.ok) return DEFAULT_CDP_URL
+  } catch {
+    // 没有调试端口就走自己启动浏览器的老路
+  }
+  return undefined
+}
+
+function launchError(error: unknown, prefix: string): ApiError {
+  const message = error instanceof Error ? error.message : String(error)
+  const firstLine = message
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean) ?? ''
+  if (
+    /Process failed to launch|user data directory|SingletonLock|profile|has been closed|Target page/i.test(
+      message,
+    )
+  ) {
+    return new ApiError(
+      'PROFILE_LOCKED',
+      '经营宝登录浏览器被占用：请先关闭正在使用该登录配置的 Edge 窗口，或设置 MERCHANT_CDP_URL=http://127.0.0.1:9222 复用已登录窗口后重试',
+    )
+  }
+  return new ApiError('UPSTREAM_FAILED', `${prefix}：${firstLine.slice(0, 160)}`)
 }
 
 export async function firstVisible(page: Page, selectors: string[], timeoutMs = 1500): Promise<boolean> {

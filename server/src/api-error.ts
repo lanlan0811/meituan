@@ -10,6 +10,7 @@ export type ApiErrorCode =
   | 'CHALLENGE_EXPIRED'
   | 'SYNC_IN_PROGRESS'
   | 'BAD_REQUEST'
+  | 'PROFILE_LOCKED'
   | 'RATE_LIMITED'
 
 const STATUS: Record<ApiErrorCode, number> = {
@@ -23,6 +24,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   CHALLENGE_EXPIRED: 410,
   SYNC_IN_PROGRESS: 409,
   BAD_REQUEST: 400,
+  PROFILE_LOCKED: 503,
   RATE_LIMITED: 429,
 }
 

@@ -28,6 +28,6 @@
   "loggedInMarker": ["[class*='merchant']", "[class*='sidebar']", "text=经营宝"],
   "scanSuccessText": ["扫描成功", "已扫码", "请在手机", "确认登录"],
   "qrExpiredText": ["二维码已过期", "二维码失效", "刷新二维码"],
-  "loginCookieNames": ["dper", "dper2", "dper3"],
+  "loginCookieNames": ["dper", "dper2", "dper3", "edper"],
   "errorText": ["[class*='error']", "[class*='tip']", "[class*='message']"]
 }

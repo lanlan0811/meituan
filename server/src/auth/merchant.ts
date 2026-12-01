@@ -87,18 +87,38 @@ export class MerchantAuthProvider implements AuthProvider {
 
   async startQr(): Promise<QrChallenge> {
     const context = await this.browser.ensure()
-    // 已经登录就不用再扫码
-    if (await this.isLoggedIn(await this.browser.page())) {
+    // 已经登录就不用再扫码：登记一个短状态，poll 时直接返回 confirmed
+    const currentPage = await this.browser.page()
+    if (await this.isLoggedIn(currentPage)) {
+      const id = randomUUID()
+      const createdAt = Date.now()
+      this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: currentPage })
       return {
-        challengeId: randomUUID(),
+        challengeId: id,
         image: '',
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        expiresAt: new Date(createdAt + 60_000).toISOString(),
         hint: '已经是登录状态',
       }
     }
 
     const page = await context.newPage()
     await page.goto(this.loginUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+
+    // 已经登录时访问登录页会被直接重定向回后台，这里再确认一次
+    if (await this.isLoggedIn(page)) {
+      await this.safeClose(page)
+      const current = await this.browser.page()
+      const createdAt = Date.now()
+      const id = randomUUID()
+      this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: current })
+      return {
+        challengeId: id,
+        image: '',
+        expiresAt: new Date(createdAt + 60_000).toISOString(),
+        hint: '已经是登录状态',
+      }
+    }
+
     const frame = await this.waitLoginFrame(page)
     if (!frame) {
       await this.safeClose(page)
