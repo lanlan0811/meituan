@@ -25,13 +25,24 @@ async function verify(win) {
     title: document.title,
     login: !!document.querySelector('.login'),
     kpis: document.querySelectorAll('.ms-kpi').length,
-    desktop: window.desktop ?? null,
+    // 只取可结构化克隆的字段：desktop 桥上有函数（apiToken），整个对象传回来会报
+    // "An object could not be cloned."
+    desktop: window.desktop
+      ? {
+          isDesktop: window.desktop.isDesktop,
+          platform: window.desktop.platform,
+          electronVersion: window.desktop.electronVersion,
+          appVersion: window.desktop.appVersion,
+          hasApiToken: typeof window.desktop.apiToken === 'function',
+        }
+      : null,
     shell: document.querySelector('.ms-app') ? getComputedStyle(document.querySelector('.ms-app')).gridTemplateColumns : '',
   }))()`)
 
   check('通过 app:// 协议加载', state.href.startsWith('app://local/index.html'), state.href)
   check('窗口标题正确', state.title.includes('管理系统'), state.title)
   check('preload 暴露 desktop 桥', state.desktop && state.desktop.isDesktop === true, JSON.stringify(state.desktop))
+  check('渲染层能取到本地 API 令牌', state.desktop?.hasApiToken === true, String(state.desktop?.hasApiToken))
 
   // app:// 的页面能跨域访问 127.0.0.1:8787（CORS 白名单里包含 app://local）
   const health = await win.webContents.executeJavaScript(

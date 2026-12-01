@@ -16,7 +16,37 @@
 | `active` | `loggedIn:true` | 200 | 202 |
 
 错误码：`NOT_LOGGED_IN(401)`、`NEEDS_REAUTH(409)`、`SYNC_IN_PROGRESS(409)`、`BAD_REQUEST(400)`、
-`INVALID_CREDENTIALS(401)`、`CHALLENGE_EXPIRED(410)`、`NOT_SUPPORTED(501)`、`UPSTREAM_FAILED(502)`、`LOGIN_PAGE_CHANGED(502)`。
+`INVALID_CREDENTIALS(401)`、`CHALLENGE_EXPIRED(410)`、`NOT_SUPPORTED(501)`、`UPSTREAM_FAILED(502)`、`LOGIN_PAGE_CHANGED(502)`、
+`UNAUTHORIZED(401)`、`BAD_ORIGIN(403)`、`BAD_HOST(403)`（后三个见下节「本地访问与鉴权」）。
+
+## 本地访问与鉴权
+
+后端握着真实的经营宝会话，又跑在 `127.0.0.1` 上，本机任何网页/进程都能连它，所以有三道闸门
+（`server/src/security.ts`，除 `/api/health` 外全部生效）：
+
+| 闸门 | 规则 | 挡什么 |
+| --- | --- | --- |
+| Host | 只接受 `127.0.0.1` / `localhost` / `[::1]`，否则 `403 BAD_HOST` | DNS rebinding：外部域名解析到 127.0.0.1 时 Host 是攻击者域名 |
+| Origin | 带了 Origin 就必须在 `config.allowedOrigins` 里，否则 `403 BAD_ORIGIN` | 跨站读取 / CSRF：任何非本项目前端发起的浏览器请求 |
+| 令牌 | 没有 Origin 的客户端必须带 `x-api-token`（也接受 `Authorization: Bearer` 或 `?token=`），否则 `401 UNAUTHORIZED` | 本机其他用户、无关程序、误连端口的工具 |
+
+令牌怎么拿到：
+
+- **桌面端**：主进程读数据目录里的 `api-token`，经 preload `desktop.apiToken()` 交给渲染层；
+- **Web（`pnpm dev` / `pnpm preview`）**：Vite 插件把同一文件注入成 `<meta name="api-token">`；
+- **脚本/curl**：直接读文件，`scripts/lib/runtime.mjs` 的 `apiFetch()` 已经封装好
+  （候选顺序：`API_TOKEN` 环境变量 → `DATA_DIR/api-token` → `.data-verify/api-token` → `%LOCALAPPDATA%\dental-ops\api-token`）。
+
+```bash
+TOKEN=$(cat "$LOCALAPPDATA/dental-ops/api-token")
+curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:8787/api/stores
+```
+
+`/api/events`（SSE）用 `?token=` 传令牌——`EventSource` 不能自定义请求头；它也只在 Origin 命中白名单时才回显
+`Access-Control-Allow-Origin`，不再回显任意来源。
+
+> 边界说明：同一 Windows 用户下的进程本来就能直接读 SQLite 与会话备份，令牌挡不住这种同级访问；
+> 它是为了挡住跨站网页、本机其他用户与无关程序，也为将来后端离开本机做准备。不要把它当多用户鉴权用。
 
 ## 认证
 

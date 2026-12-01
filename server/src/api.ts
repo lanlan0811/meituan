@@ -397,11 +397,16 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
   /* ---------------- SSE（心跳 + 登录态） ---------------- */
 
   app.get('/api/events', (request, reply) => {
+    // 只回显白名单里的 Origin。原来这里是 `request.headers.origin ?? '*'`，
+    // 等于把任意网页的 origin 都回显回去——任何站点都能订阅这条会话状态流（越界读取）。
+    // EventSource 不能自定义请求头，所以它得用 `?token=` 过令牌这道闸门。
+    const origin = request.headers.origin
+    const echoOrigin = origin && config.allowedOrigins.includes(origin) ? origin : undefined
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': request.headers.origin ?? '*',
+      ...(echoOrigin ? { 'Access-Control-Allow-Origin': echoOrigin, Vary: 'Origin' } : {}),
     })
     const send = (event: string, data: unknown) => {
       reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)

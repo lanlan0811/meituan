@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
-import { ensureApi } from './lib/runtime.mjs'
+import { apiFetch, ensureApi } from './lib/runtime.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -25,10 +25,13 @@ if (!electronPath) {
 
 const api = await ensureApi(8787)
 // 从「未登录」开始，确保 Electron 里也走一遍登录页 → 进入系统
-await fetch('http://127.0.0.1:8787/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+await apiFetch('http://127.0.0.1:8787/api/auth/logout', { method: 'POST' }).catch(() => undefined)
 
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
+// Electron 主进程按 DATA_DIR 去读 `api-token` 给渲染层；必须和上面起的 API 用同一个数据目录，
+// 否则令牌对不上，界面里所有接口都会 401
+env.DATA_DIR = api.dataDir
 
 const child = spawn(electronPath, ['scripts/verify-electron.cjs'], { stdio: 'inherit', env })
 child.on('exit', (code) => {

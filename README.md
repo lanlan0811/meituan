@@ -117,6 +117,9 @@ MERCHANT_CDP_URL=http://127.0.0.1:9222 MERCHANT_AUTO_ADOPT=1 pnpm api:real
 3. **快照存储而不是强拆表**：经营宝真实字段要等 M0 抓包确定，v1 以「模块快照 + 原始响应」落库，天然适配后续 schema 变化；M0 后再按真实字段拆归一化表。
 4. **登录态只在后端**：前端不接触 Cookie，不保存密码；所有经营宝调用都经由后端常驻浏览器。
 5. **只读优先**：写操作需要单独的接口探测 + 二次确认 + 审计，放在下一阶段。
+6. **本地 API 三道闸门**：Host 只认回环（防 DNS rebinding）、Origin 只认本项目前端（防跨站读取）、
+   其余客户端必须带 `x-api-token`（令牌落数据目录 `api-token`，桌面端经 Electron IPC 取、Web 端由 Vite 注入 meta）。
+   细则见 `docs/api.md`「本地访问与鉴权」。
 
 ## 常见问题
 

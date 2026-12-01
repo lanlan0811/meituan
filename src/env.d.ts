@@ -7,5 +7,7 @@ interface Window {
     platform: string
     electronVersion: string
     appVersion: string
+    /** 读后端数据目录里的 api-token（本地 API 令牌），Web 环境没有 */
+    apiToken?: () => Promise<string>
   }
 }

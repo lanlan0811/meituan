@@ -1,4 +1,6 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, screen, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, screen, shell, ipcMain } = require('electron')
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -26,6 +28,31 @@ function fitToWorkArea() {
     minWidth: Math.min(MIN_SIZE.width, width),
     minHeight: Math.min(MIN_SIZE.height, height),
   }
+}
+
+/**
+ * 后端数据目录，必须和 `server/src/config.ts` 的 defaultDataDir 一致：
+ * 真实通道（merchant-web）用 `dental-ops/` 根目录，mock 用 `dental-ops/mock`。
+ * 桌面端只服务真实通道，所以这里取根目录；DATA_DIR 可覆盖。
+ */
+function serverDataDir() {
+  if (process.env.DATA_DIR) return process.env.DATA_DIR
+  const base = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
+  return path.join(base, 'dental-ops')
+}
+
+/** 读本地 API 令牌：渲染层每次请求都要带上它，否则后端会 401 */
+function readApiToken() {
+  try {
+    return fs.readFileSync(path.join(serverDataDir(), 'api-token'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** 挂 IPC：preload 里 `desktop.apiToken()` 用它取令牌（不经过 localStorage / URL） */
+function registerApiTokenBridge() {
+  ipcMain.handle('api:token', () => readApiToken())
 }
 
 // 渲染层用自定义协议 app://local/... 加载，而不是 file://：
@@ -163,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     app.setAppUserModelId('com.dental.ops')
     registerAppProtocol()
+    registerApiTokenBridge()
     createWindow()
     createTray()
   })

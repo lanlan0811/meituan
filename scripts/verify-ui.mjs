@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import { ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
+import { apiFetch, ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
 
 const PORT = 4173
 const API_PORT = 8787
@@ -16,7 +16,7 @@ const preview = await ensurePreview(PORT)
 mkdirSync(OUT, { recursive: true })
 
 // 保证从「未登录」开始：即使复用了你正在跑的 API，也先登出
-await fetch(`http://127.0.0.1:${API_PORT}/api/auth/logout`, { method: 'POST' }).catch(() => undefined)
+await apiFetch(`http://127.0.0.1:${API_PORT}/api/auth/logout`, { method: 'POST' }).catch(() => undefined)
 
 const results = []
 const check = (name, ok, detail = '') => {
@@ -69,14 +69,17 @@ await page.waitForFunction(() => document.querySelectorAll('.ms-kpi').length ===
 
 // 登录后立刻同步一次，保证断言基于最新 seed（而不是上一次遗留的库）
 await page.evaluate(async (port) => {
+  const token = document.querySelector('meta[name="api-token"]')?.getAttribute('content') ?? ''
   const start = await fetch(`http://127.0.0.1:${port}/api/sync`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-api-token': token },
     body: '{}',
   }).then((r) => r.json())
   for (let i = 0; i < 40; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 250))
-    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`).then((r) => r.json())
+    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`, {
+      headers: { 'x-api-token': token },
+    }).then((r) => r.json())
     if (run.status !== 'running') return
   }
 }, API_PORT)
@@ -148,9 +151,10 @@ check('刷新页面后仍免登录', stillIn)
 
 // ---------- 会话失效与一键恢复 ----------
 await page.evaluate(async (port) => {
+  const token = document.querySelector('meta[name="api-token"]')?.getAttribute('content') ?? ''
   await fetch(`http://127.0.0.1:${port}/api/auth/_debug/expire`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-api-token': token },
     body: '{}',
   })
 }, API_PORT)
@@ -171,9 +175,10 @@ check('重新登录后横幅消失、数据恢复', recovered)
 
 // ---------- 同步失败告警与恢复 ----------
 await page.evaluate(async (port) => {
+  const token = document.querySelector('meta[name="api-token"]')?.getAttribute('content') ?? ''
   await fetch(`http://127.0.0.1:${port}/api/auth/_debug/fail-sync`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-api-token': token },
     body: '{}',
   })
 }, API_PORT)
@@ -184,14 +189,17 @@ check('同步失败时展示告警条', warnText.includes('reviews'), warnText.s
 await page.screenshot({ path: `${OUT}/sync-warning.png` })
 
 await page.evaluate(async (port) => {
+  const token = document.querySelector('meta[name="api-token"]')?.getAttribute('content') ?? ''
   const start = await fetch(`http://127.0.0.1:${port}/api/sync`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-api-token': token },
     body: '{}',
   }).then((r) => r.json())
   for (let i = 0; i < 40; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 250))
-    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`).then((r) => r.json())
+    const run = await fetch(`http://127.0.0.1:${port}/api/sync/${start.runId}`, {
+      headers: { 'x-api-token': token },
+    }).then((r) => r.json())
     if (run.status !== 'running') return
   }
 }, API_PORT)

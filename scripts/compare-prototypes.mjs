@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import { ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
+import { apiFetch, ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
 
 const PORT = 4173
 const APP = process.env.APP_URL ?? `http://localhost:${PORT}/#/`
@@ -27,20 +27,20 @@ const preview = await ensurePreview(PORT)
 // 设计比对需要「已登录 + 最新数据」：mock 数据源下自动走一遍登录 + 同步
 const API_BASE = process.env.API_URL ?? 'http://127.0.0.1:8787'
 const post = (path, body = {}) =>
-  fetch(`${API_BASE}${path}`, {
+  apiFetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
 
 try {
-  const health = await fetch(`${API_BASE}/api/health`).then((r) => r.json())
-  const session = await fetch(`${API_BASE}/api/auth/session`).then((r) => r.json())
+  const health = await apiFetch(`${API_BASE}/api/health`).then((r) => r.json())
+  const session = await apiFetch(`${API_BASE}/api/auth/session`).then((r) => r.json())
   if (!session.loggedIn) {
     if (health.dataSource === 'mock') {
       const qr = await (await post('/api/auth/qr')).json()
       await post(`/api/auth/qr/${qr.challengeId}/confirm`)
-      await fetch(`${API_BASE}/api/auth/qr/${qr.challengeId}`)
+      await apiFetch(`${API_BASE}/api/auth/qr/${qr.challengeId}`)
     } else {
       console.log('⚠️ 经营宝真实数据源未登录，跳过设计比对（先在界面里登录一次）')
       preview.stop()
@@ -50,7 +50,7 @@ try {
   }
   const run = await (await post('/api/sync')).json()
   for (let i = 0; i < 60; i += 1) {
-    const current = await fetch(`${API_BASE}/api/sync/${run.runId}`).then((r) => r.json())
+    const current = await apiFetch(`${API_BASE}/api/sync/${run.runId}`).then((r) => r.json())
     if (current.status !== 'running') break
     await delay(300)
   }

@@ -10,10 +10,13 @@ import { SyncService } from './sync'
 import { registerRoutes, type ApiDeps } from './api'
 import { ApiError, isApiError } from './api-error'
 import { seedMockSnapshots } from './seed'
+import { ensureApiToken, registerApiSecurity } from './security'
 import type { AuthProvider } from './auth/provider'
 
 export interface AppContext extends ApiDeps {
   provider: AuthProvider
+  /** 本地 API 令牌（渲染层经 Electron IPC / dev-preview meta 获取，脚本读数据目录里的文件） */
+  apiToken: string
 }
 
 export interface CreatedApp {
@@ -48,6 +51,10 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
   const app = Fastify({ logger: false, bodyLimit: 1_000_000 })
   await app.register(cors, { origin: config.allowedOrigins })
 
+  // 安全守卫：Host 回环校验 + Origin 白名单 + 接口令牌（必须在业务路由之前注册）
+  const apiToken = ensureApiToken(config.dataDir)
+  registerApiSecurity(app, { token: apiToken, allowedOrigins: config.allowedOrigins })
+
   registerRoutes(app, { config, db, snapshots, session, provider, sync })
 
   app.setErrorHandler((error, _request, reply) => {
@@ -77,7 +84,7 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     db.close()
   })
 
-  const ctx: AppContext = { config, db, snapshots, session, provider, sync }
+  const ctx: AppContext = { config, db, snapshots, session, provider, sync, apiToken }
   return { app, ctx }
 }
 

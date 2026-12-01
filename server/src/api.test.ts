@@ -1,14 +1,35 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { FastifyInstance } from 'fastify'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, type CreatedApp } from './server'
 
 const cleanups: Array<() => Promise<void>> = []
+/** 本地 API 令牌：后端除 /api/health 外都要求它，测试里统一带上 */
+let apiToken = ''
+
+interface InjectArgs {
+  method?: 'GET' | 'POST'
+  url: string
+  payload?: unknown
+  headers?: Record<string, string>
+}
+
+function inject(app: FastifyInstance, options: InjectArgs) {
+  // 显式逐字段传参（不要 spread options）：spread 会让 fastify 的 inject 重载推断失效
+  return app.inject({
+    method: options.method ?? 'GET',
+    url: options.url,
+    ...(options.payload === undefined ? {} : { payload: options.payload as object }),
+    headers: { 'x-api-token': apiToken, ...(options.headers ?? {}) },
+  })
+}
 
 async function makeApp(): Promise<CreatedApp & { dataDir: string }> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dental-ops-test-'))
   const created = await createApp({ dataDir, port: 0 })
+  apiToken = created.ctx.apiToken
   cleanups.push(async () => {
     await created.app.close()
     rmSync(dataDir, { recursive: true, force: true })
@@ -21,16 +42,16 @@ afterEach(async () => {
 })
 
 async function loginByQr(app: CreatedApp['app']) {
-  const started = await app.inject({ method: 'POST', url: '/api/auth/qr', payload: {} })
+  const started = await inject(app, { method: 'POST', url: '/api/auth/qr', payload: {} })
   expect(started.statusCode).toBe(200)
   const qr = started.json<{ challengeId: string; image: string }>()
   expect(qr.image.startsWith('data:image/svg+xml')).toBe(true)
 
-  const pending = await app.inject({ method: 'GET', url: `/api/auth/qr/${qr.challengeId}` })
+  const pending = await inject(app, { method: 'GET', url: `/api/auth/qr/${qr.challengeId}` })
   expect(pending.json<{ status: string }>().status).toBe('pending')
 
-  await app.inject({ method: 'POST', url: `/api/auth/qr/${qr.challengeId}/confirm`, payload: {} })
-  const confirmed = await app.inject({ method: 'GET', url: `/api/auth/qr/${qr.challengeId}` })
+  await inject(app, { method: 'POST', url: `/api/auth/qr/${qr.challengeId}/confirm`, payload: {} })
+  const confirmed = await inject(app, { method: 'GET', url: `/api/auth/qr/${qr.challengeId}` })
   expect(confirmed.json<{ status: string }>().status).toBe('confirmed')
 }
 
@@ -38,20 +59,20 @@ describe('健康检查与登录态', () => {
   it('未登录时数据接口返回 401，登录后可用', async () => {
     const { app } = await makeApp()
 
-    const health = await app.inject({ method: 'GET', url: '/api/health' })
+    const health = await inject(app, { method: 'GET', url: '/api/health' })
     expect(health.statusCode).toBe(200)
     expect(health.json<{ dataSource: string }>().dataSource).toBe('mock')
 
-    const blocked = await app.inject({ method: 'GET', url: '/api/overview?range=7d' })
+    const blocked = await inject(app, { method: 'GET', url: '/api/overview?range=7d' })
     expect(blocked.statusCode).toBe(401)
     expect(blocked.json<{ error: { code: string } }>().error.code).toBe('NOT_LOGGED_IN')
 
     await loginByQr(app)
 
-    const session = await app.inject({ method: 'GET', url: '/api/auth/session' })
+    const session = await inject(app, { method: 'GET', url: '/api/auth/session' })
     expect(session.json<{ loggedIn: boolean }>().loggedIn).toBe(true)
 
-    const overview = await app.inject({ method: 'GET', url: '/api/overview?range=7d' })
+    const overview = await inject(app, { method: 'GET', url: '/api/overview?range=7d' })
     expect(overview.statusCode).toBe(200)
     const body = overview.json<{ kpis: unknown[]; stores: unknown[]; trend: { points: unknown[] } }>()
     expect(body.kpis).toHaveLength(4)
@@ -62,7 +83,7 @@ describe('健康检查与登录态', () => {
   it('账号密码登录：普通账号直接成功，captcha 账号需要验证码', async () => {
     const { app } = await makeApp()
 
-    const ok = await app.inject({
+    const ok = await inject(app, {
       method: 'POST',
       url: '/api/auth/password',
       payload: { account: 'chenmo', password: 'secret123' },
@@ -70,9 +91,9 @@ describe('健康检查与登录态', () => {
     expect(ok.statusCode).toBe(200)
     expect(ok.json<{ status: string }>().status).toBe('ok')
 
-    await app.inject({ method: 'POST', url: '/api/auth/logout' })
+    await inject(app, { method: 'POST', url: '/api/auth/logout' })
 
-    const needCode = await app.inject({
+    const needCode = await inject(app, {
       method: 'POST',
       url: '/api/auth/password',
       payload: { account: 'captcha-user', password: 'secret123' },
@@ -82,14 +103,14 @@ describe('健康检查与登录态', () => {
     expect(challenge.type).toBe('captcha')
     expect(challenge.image.startsWith('data:image/svg+xml')).toBe(true)
 
-    const wrong = await app.inject({
+    const wrong = await inject(app, {
       method: 'POST',
       url: `/api/auth/challenge/${challenge.challengeId}`,
       payload: { code: '0000' },
     })
     expect(wrong.json<{ status: string }>().status).toBe('challenge')
 
-    const right = await app.inject({
+    const right = await inject(app, {
       method: 'POST',
       url: `/api/auth/challenge/${challenge.challengeId}`,
       payload: { code: '1234' },
@@ -101,10 +122,10 @@ describe('健康检查与登录态', () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
-    const logout = await app.inject({ method: 'POST', url: '/api/auth/logout' })
+    const logout = await inject(app, { method: 'POST', url: '/api/auth/logout' })
     expect(logout.statusCode).toBe(204)
 
-    const blocked = await app.inject({ method: 'GET', url: '/api/stores' })
+    const blocked = await inject(app, { method: 'GET', url: '/api/stores' })
     expect(blocked.statusCode).toBe(401)
   })
 
@@ -119,7 +140,7 @@ describe('健康检查与登录态', () => {
       await second.app.close()
       rmSync(dataDir, { recursive: true, force: true })
     })
-    const session = await second.app.inject({ method: 'GET', url: '/api/auth/session' })
+    const session = await inject(second.app, { method: 'GET', url: '/api/auth/session' })
     expect(session.json<{ loggedIn: boolean }>().loggedIn).toBe(true)
   })
 })
@@ -129,32 +150,32 @@ describe('数据接口', () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
-    const stores = await app.inject({ method: 'GET', url: '/api/stores' })
+    const stores = await inject(app, { method: 'GET', url: '/api/stores' })
     expect(stores.statusCode).toBe(200)
     const storesBody = stores.json<{ items: unknown[]; syncLog: unknown[]; priceDiffs: number }>()
     expect(storesBody.items).toHaveLength(5)
     expect(storesBody.syncLog.length).toBeGreaterThan(0)
     expect(storesBody.priceDiffs).toBe(8)
 
-    const schedule = await app.inject({ method: 'GET', url: '/api/schedule?day=0' })
+    const schedule = await inject(app, { method: 'GET', url: '/api/schedule?day=0' })
     const scheduleBody = schedule.json<{ capacity: unknown[]; pending: unknown[]; cancelReasons: unknown[] }>()
     expect(scheduleBody.capacity).toHaveLength(5)
     expect(scheduleBody.pending).toHaveLength(5)
     expect(scheduleBody.cancelReasons.length).toBeGreaterThan(0)
 
-    const reviews = await app.inject({ method: 'GET', url: '/api/reviews?status=pending' })
+    const reviews = await inject(app, { method: 'GET', url: '/api/reviews?status=pending' })
     expect(reviews.json<{ items: unknown[] }>().items).toHaveLength(3)
 
-    const prices = await app.inject({ method: 'GET', url: '/api/prices' })
+    const prices = await inject(app, { method: 'GET', url: '/api/prices' })
     const pricesBody = prices.json<{ rows: unknown[]; diffs: number; maxGap: number }>()
     expect(pricesBody.rows).toHaveLength(6)
     expect(pricesBody.diffs).toBe(8)
     expect(pricesBody.maxGap).toBe(100)
 
-    const products = await app.inject({ method: 'GET', url: '/api/products' })
+    const products = await inject(app, { method: 'GET', url: '/api/products' })
     expect(products.json<{ items: unknown[] }>().items).toHaveLength(6)
 
-    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const meta = await inject(app, { method: 'GET', url: '/api/meta' })
     const metaBody = meta.json<{ lastSync: Record<string, string>; storeCount: number }>()
     expect(metaBody.storeCount).toBe(5)
     expect(Object.keys(metaBody.lastSync).length).toBeGreaterThan(3)
@@ -163,7 +184,7 @@ describe('数据接口', () => {
   it('bad 参数返回 400', async () => {
     const { app } = await makeApp()
     await loginByQr(app)
-    const res = await app.inject({ method: 'GET', url: '/api/overview?range=90d' })
+    const res = await inject(app, { method: 'GET', url: '/api/overview?range=90d' })
     expect(res.statusCode).toBe(400)
   })
 })
@@ -173,25 +194,25 @@ describe('会话失效与恢复', () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
-    const expired = await app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+    const expired = await inject(app, { method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
     expect(expired.statusCode).toBe(200)
     expect(expired.json<{ status: string }>().status).toBe('expired')
 
-    const session = await app.inject({ method: 'GET', url: '/api/auth/session' })
+    const session = await inject(app, { method: 'GET', url: '/api/auth/session' })
     expect(session.json<{ loggedIn: boolean }>().loggedIn).toBe(false)
 
     // 只读接口继续可用（展示最后一次快照）
-    const overview = await app.inject({ method: 'GET', url: '/api/overview?range=7d' })
+    const overview = await inject(app, { method: 'GET', url: '/api/overview?range=7d' })
     expect(overview.statusCode).toBe(200)
     expect(overview.json<{ stores: unknown[] }>().stores).toHaveLength(5)
 
-    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const meta = await inject(app, { method: 'GET', url: '/api/meta' })
     const metaBody = meta.json<{ needsReauth: boolean; warnings: string[] }>()
     expect(metaBody.needsReauth).toBe(true)
     expect(metaBody.warnings.join(' ')).toContain('登录已失效')
 
     // 同步属于「需要活跃会话」的操作
-    const sync = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    const sync = await inject(app, { method: 'POST', url: '/api/sync', payload: {} })
     expect(sync.statusCode).toBe(409)
     expect(sync.json<{ error: { code: string } }>().error.code).toBe('NEEDS_REAUTH')
   })
@@ -199,13 +220,13 @@ describe('会话失效与恢复', () => {
   it('重新登录后恢复：横幅消失、同步可用', async () => {
     const { app } = await makeApp()
     await loginByQr(app)
-    await app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+    await inject(app, { method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
 
     await loginByQr(app)
-    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const meta = await inject(app, { method: 'GET', url: '/api/meta' })
     expect(meta.json<{ needsReauth: boolean }>().needsReauth).toBe(false)
 
-    const sync = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    const sync = await inject(app, { method: 'POST', url: '/api/sync', payload: {} })
     expect(sync.statusCode).toBe(202)
   })
 
@@ -217,7 +238,7 @@ describe('会话失效与恢复', () => {
     cleanups.push(async () => {
       await merchant.app.close()
     })
-    const res = await merchant.app.inject({ method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
+    const res = await inject(merchant.app, { method: 'POST', url: '/api/auth/_debug/expire', payload: {} })
     expect(res.statusCode).toBe(501)
     expect(res.json<{ error: { code: string } }>().error.code).toBe('NOT_SUPPORTED')
   })
@@ -228,14 +249,14 @@ describe('同步', () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
-    const started = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    const started = await inject(app, { method: 'POST', url: '/api/sync', payload: {} })
     expect(started.statusCode).toBe(202)
     const { runId } = started.json<{ runId: string }>()
 
     let status = 'running'
     for (let i = 0; i < 40 && status === 'running'; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 50))
-      const run = await app.inject({ method: 'GET', url: `/api/sync/${runId}` })
+      const run = await inject(app, { method: 'GET', url: `/api/sync/${runId}` })
       status = run.json<{ status: string }>().status
     }
     expect(status).toBe('done')
@@ -247,15 +268,15 @@ describe('同步健康度（/api/meta）', () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
-    const started = await app.inject({ method: 'POST', url: '/api/sync', payload: {} })
+    const started = await inject(app, { method: 'POST', url: '/api/sync', payload: {} })
     const { runId } = started.json<{ runId: string }>()
     for (let i = 0; i < 40; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 50))
-      const run = await app.inject({ method: 'GET', url: `/api/sync/${runId}` })
+      const run = await inject(app, { method: 'GET', url: `/api/sync/${runId}` })
       if (run.json<{ status: string }>().status !== 'running') break
     }
 
-    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const meta = await inject(app, { method: 'GET', url: '/api/meta' })
     const body = meta.json<{ lastSyncRun?: { status: string; modules: unknown[] } }>()
     expect(body.lastSyncRun?.status).toBe('done')
     // 默认只跑已实现的模块（schedule / prices 未接入，不再放进每次同步）
@@ -276,7 +297,7 @@ describe('同步健康度（/api/meta）', () => {
       ]),
     })
 
-    const meta = await app.inject({ method: 'GET', url: '/api/meta' })
+    const meta = await inject(app, { method: 'GET', url: '/api/meta' })
     const body = meta.json<{ warnings: string[] }>()
     expect(body.warnings).toContain('reviews：等待响应超时')
   })

@@ -13,6 +13,9 @@ export type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'PROFILE_LOCKED'
   | 'RATE_LIMITED'
+  | 'UNAUTHORIZED'
+  | 'BAD_ORIGIN'
+  | 'BAD_HOST'
 
 const STATUS: Record<ApiErrorCode, number> = {
   NOT_LOGGED_IN: 401,
@@ -28,6 +31,9 @@ const STATUS: Record<ApiErrorCode, number> = {
   BAD_REQUEST: 400,
   PROFILE_LOCKED: 503,
   RATE_LIMITED: 429,
+  UNAUTHORIZED: 401,
+  BAD_ORIGIN: 403,
+  BAD_HOST: 403,
 }
 
 export class ApiError extends Error {
