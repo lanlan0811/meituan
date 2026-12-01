@@ -6,6 +6,8 @@ import type { SyncModule } from '../sync'
 export interface ApiCallOptions {
   method?: 'GET' | 'POST'
   body?: unknown
+  /** 以 x-www-form-urlencoded 提交（经营参谋 /mda、/gateway/mda、/gateway/adviser 都是表单接口） */
+  form?: Record<string, string | number>
 }
 
 /** 经营宝业务接口都在这个域下（登录页在 ecom/epassport，不能用页面 origin 拼 URL） */
@@ -30,7 +32,9 @@ export class MerchantApi {
   async call<T>(path: string, options: ApiCallOptions = {}): Promise<T> {
     const method = options.method ?? 'GET'
     const absolute = /^https?:\/\//.test(path) ? path : `${MERCHANT_API_ORIGIN}${path}`
-    const result = await this.send(absolute, method, options.body)
+    const result = options.form
+      ? await this.sendForm(absolute, options.form)
+      : await this.send(absolute, method, options.body)
 
     const raw = this.toRaw(path, method, result.status, result.text)
     if (result.status >= 400) {
@@ -50,7 +54,8 @@ export class MerchantApi {
       success?: boolean
     }
     const code = typeof envelope.code === 'number' ? envelope.code : envelope.status
-    if (typeof code === 'number' && code !== 200 && code !== 10000) {
+    // gateway 用 200 / 10000；经营参谋（/mda、/gateway/mda、/gateway/adviser）用 0 表示成功
+    if (typeof code === 'number' && code !== 0 && code !== 200 && code !== 10000) {
       const detail = typeof envelope.msg === 'string' ? envelope.msg : envelope.message
       throw new Error(`${method} ${path} → ${code} ${detail ?? ''}`)
     }
@@ -93,6 +98,41 @@ export class MerchantApi {
       if (fromPage) return fromPage
       throw error
     }
+  }
+
+  /** 表单提交（经营参谋/客流/核销这些接口只接受 x-www-form-urlencoded） */
+  private async sendForm(
+    url: string,
+    form: Record<string, string | number>,
+  ): Promise<{ status: number; text: string }> {
+    const body = new URLSearchParams(
+      Object.entries(form).map(([key, value]) => [key, String(value)]),
+    ).toString()
+
+    await this.ensureApiPage()
+    const fromPage = await this.page
+      .evaluate(
+        async ({ url, body }) => {
+          const response = await fetch(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body,
+          })
+          return { status: response.status, text: await response.text() }
+        },
+        { url, body },
+      )
+      .catch(() => null)
+    if (fromPage && fromPage.status < 400) return fromPage
+
+    const context = this.page.context()
+    const response = await context.request.post(url, {
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      data: body,
+      timeout: 30_000,
+    })
+    return { status: response.status(), text: await response.text() }
   }
 
   /** 页面必须停在 e.dianping.com，页面内 fetch 才是同源、才带得上风控需要的上下文 */

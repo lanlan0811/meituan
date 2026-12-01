@@ -6,8 +6,9 @@ import { runSyncFlow } from '../data/api'
 import { ApiError } from '../data/client'
 import { useToast } from '../store/ToastStore'
 
-export function StoresPage() {
-  const { showToast } = useToast()
+const yuan = (value: number) => `¥${Math.round(value).toLocaleString('zh-CN')}`
+
+export function StoresPage() {  const { showToast } = useToast()
   const storesQuery = useStores()
   const data = storesQuery.data
   const [syncing, setSyncing] = useState(false)
@@ -76,6 +77,14 @@ export function StoresPage() {
                         <span>{store.district || '—'}</span>
                         <span>店号 {store.storeNo}</span>
                       </span>
+                    </div>
+                    <div className="ms-row__metric">
+                      <span className="ms-num">{store.exposure.toLocaleString('zh-CN')}</span>
+                      <span className="ms-lbl">曝光人数</span>
+                    </div>
+                    <div className="ms-row__metric">
+                      <span className="ms-num">{yuan(store.revenue)}</span>
+                      <span className="ms-lbl">近 7 天核销</span>
                     </div>
                     <div className="ms-row__metric">
                       <span className="ms-num">{store.rating.toFixed(2)}</span>

@@ -50,7 +50,7 @@ export const storesCollector: Collector = {
       district: (shop.address ?? '').replace(/^.{0,6}(省|市)/, '').slice(0, 18),
       storeNo: shop.mtShopId ?? shop.id,
       rating: scoreById.get(shop.id) ?? 0,
-      // 交易类指标等「交易分析」采集器接入后再填，先留 0 并在前端标注未接入
+      // 曝光/核销等指标由 overview 采集器补齐（/api/stores 会按门店合并）
       revenue: 0,
       exposure: 0,
       ctr: 0,
@@ -78,7 +78,6 @@ export const storesCollector: Collector = {
 
     const warnings: string[] = []
     if (!items.length) warnings.push('shopinfo 接口没有返回门店')
-    warnings.push('交易额/曝光/客流等指标尚未接入（等交易分析采集器）')
 
     return {
       snapshots: [

@@ -91,7 +91,8 @@ check('侧栏显示数据来源与同步时间', /同步\s*\d{2}:\d{2}/.test(sou
 check('数据卡片带更新时间戳', (await page.$$('.ms-stamp')).length > 0)
 
 // ---------- 总览交互 ----------
-check('总览有星级分布卡', (await page.$$('.ms-dist__row')).length === 5, '5 个星级')
+const kpiCount2 = (await page.$$('.ms-kpi')).length
+check('总览有 4 个核心指标卡', kpiCount2 === 4, `${kpiCount2} 个 KPI`)
 await page.screenshot({ path: `${OUT}/overview.png` })
 
 await clickByText('button', '导出报表')

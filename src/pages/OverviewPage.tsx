@@ -1,46 +1,46 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
-import { useProducts, useReviews, useStores } from '../data/hooks'
+import { Segmented } from '../components/Segmented'
+import { TrendChart } from '../components/TrendChart'
+import { useOverview, useProducts, useReviews, useStores } from '../data/hooks'
+import type { RangeKey } from '../data/types'
 import { useToast } from '../store/ToastStore'
 
 const CHEVRON_RIGHT = <path d="M9 6l6 6-6 6" />
 const ARROW_RIGHT = <path d="M4 12h16M14 6l6 6-6 6" />
+const ARROW_UP = <path d="M12 20V4M6 10l6-6 6 6" />
+
+const RANGE_OPTIONS: ReadonlyArray<{ value: RangeKey; label: string }> = [
+  { value: 'today', label: '今日' },
+  { value: '7d', label: '近 7 天' },
+  { value: '30d', label: '近 30 天' },
+]
+
+const yuan = (value: number) => `¥${Math.round(value).toLocaleString('zh-CN')}`
 
 export function OverviewPage() {
   const { showToast } = useToast()
+  const [range, setRange] = useState<RangeKey>('7d')
+  const overview = useOverview(range)
   const storesQuery = useStores()
-  const reviewsQuery = useReviews('pending')
   const productsQuery = useProducts()
+  const reviewsQuery = useReviews('pending')
 
-  if (storesQuery.isLoading || reviewsQuery.isLoading || productsQuery.isLoading) {
-    return <PageSkeleton rows={4} />
-  }
-  if (storesQuery.isError || reviewsQuery.isError || productsQuery.isError) {
-    return (
-      <PageError
-        error={storesQuery.error ?? reviewsQuery.error ?? productsQuery.error}
-        onRetry={() => {
-          void storesQuery.refetch()
-          void reviewsQuery.refetch()
-          void productsQuery.refetch()
-        }}
-      />
-    )
+  if (overview.isLoading || storesQuery.isLoading) return <PageSkeleton rows={4} />
+  if (overview.isError || !overview.data) {
+    return <PageError error={overview.error} onRetry={() => void overview.refetch()} />
   }
 
-  const stores = storesQuery.data?.items ?? []
-  const reviews = reviewsQuery.data
+  const data = overview.data
+  const allStores = storesQuery.data?.items ?? []
   const products = productsQuery.data?.items ?? []
-  const summary = reviews?.summary ?? { score: 0, total: 0, bad: 0, replied: 0, replyRate: 0 }
-  const pendingTotal = reviews?.items.length ?? 0
   const lowStock = products.filter((item) => item.status === 'low').length
   const onSale = products.filter((item) => item.status === 'on').length
-  const dist = reviews?.dist ?? []
-  const distMax = Math.max(1, ...dist.map((item) => item.count))
-  const updatedAt = [reviews?.updatedAt, productsQuery.data?.updatedAt, storesQuery.data?.updatedAt]
-    .filter(Boolean)
-    .sort()
-    .at(-1)
+  const pendingReviews = reviewsQuery.data?.items.length ?? 0
+  const rows = data.stores.length > 0 ? data.stores : allStores
+  const withMetrics = rows.some((row) => row.exposure > 0 || row.revenue > 0)
+  const maxRevenue = Math.max(1, ...rows.map((row) => row.revenue))
 
   return (
     <>
@@ -48,11 +48,12 @@ export function OverviewPage() {
         <div>
           <h1 className="ms-title">运营总览</h1>
           <p className="ms-sub">
-            {stores.length} 家门店 · 数据来自美团经营宝
-            <DataStamp updatedAt={updatedAt ?? ''} />
+            {data.sub}
+            <DataStamp updatedAt={data.updatedAt} stale={data.partial} />
           </p>
         </div>
         <div className="ms-top__actions">
+          <Segmented<RangeKey> value={range} options={RANGE_OPTIONS} onChange={setRange} ariaLabel="时间范围" />
           <button
             type="button"
             className="ts-btn ts-btn--secondary"
@@ -69,62 +70,55 @@ export function OverviewPage() {
 
       <div className="ms-body">
         <section className="ms-kpis" aria-label="核心指标">
-          <div className="ms-kpi">
-            <span className="ms-kpi__label">平均评分</span>
-            <strong className="ms-kpi__value">{summary.score.toFixed(2)}</strong>
-            <span className="ms-kpi__delta">
-              <span>{stores.length} 家门店综合</span>
-            </span>
-          </div>
-          <div className="ms-kpi">
-            <span className="ms-kpi__label">评价总数</span>
-            <strong className="ms-kpi__value">{summary.total}</strong>
-            <span className="ms-kpi__delta">
-              <span>近 30 天口径</span>
-            </span>
-          </div>
-          <div className="ms-kpi">
-            <span className="ms-kpi__label">待回复</span>
-            <strong className="ms-kpi__value">{pendingTotal}</strong>
-            <span className="ms-kpi__delta">
-              <span>差评 {summary.bad} 条 · 回复率 {summary.replyRate}%</span>
-            </span>
-          </div>
-          <div className="ms-kpi">
-            <span className="ms-kpi__label">在售套餐</span>
-            <strong className="ms-kpi__value">{onSale}</strong>
-            <span className="ms-kpi__delta">
-              <span>库存预警 {lowStock} 个</span>
-            </span>
-          </div>
+          {data.kpis.map((kpi) => (
+            <div className="ms-kpi" key={kpi.label}>
+              <span className="ms-kpi__label">{kpi.label}</span>
+              <strong className="ms-kpi__value">
+                {kpi.value}
+                {kpi.unit ? <small>{kpi.unit}</small> : null}
+              </strong>
+              <span className="ms-kpi__delta">
+                {kpi.showArrow ? (
+                  <svg
+                    className={`ts-icon ${kpi.tone === 'down' ? 'ms-down' : 'ms-up'}`}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    {ARROW_UP}
+                  </svg>
+                ) : null}
+                {kpi.delta ? <span className={kpi.tone === 'down' ? 'ms-down' : 'ms-up'}>{kpi.delta}</span> : null}
+                {kpi.note ? <span>{kpi.note}</span> : null}
+              </span>
+            </div>
+          ))}
         </section>
 
         <div className="ms-split ms-split--trend">
           <section className="ms-card">
             <div className="ms-card__head">
               <div>
-                <h2 className="ms-card__title">星级分布</h2>
-                <p className="ms-card__meta">共 {summary.total} 条评价 · 已回复 {summary.replied} 条</p>
+                <h2 className="ms-card__title">曝光人数趋势</h2>
+                <p className="ms-card__meta">
+                  {data.trend.points.length ? `近 ${data.trend.points.length} 天 · ${rows.length} 店合计` : '还没有趋势数据，点「立即同步」'}
+                </p>
               </div>
-              <Link className="ms-link" to="/reviews">
-                评价管理
-                <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  {ARROW_RIGHT}
-                </svg>
-              </Link>
+              <div className="ms-legend">
+                <span>
+                  <i className="ms-key" />
+                  周末
+                </span>
+              </div>
             </div>
             <div className="ms-card__body">
-              <div className="ms-dist">
-                {dist.map((item) => (
-                  <div className="ms-dist__row" key={item.star}>
-                    <span className="ms-dist__label">{item.star} 星</span>
-                    <span className="ms-bar">
-                      <span className="ms-bar__fill" style={{ width: `${(item.count / distMax) * 100}%` }} />
-                    </span>
-                    <span className="ms-dist__num">{item.count}</span>
-                  </div>
-                ))}
-              </div>
+              <TrendChart series={data.trend} />
+              <p className="ms-insight">
+                口径：门店在列表页、APP 首页推荐被看到的用户数（含自然与广告流量，按用户去重）。
+              </p>
             </div>
           </section>
 
@@ -132,19 +126,16 @@ export function OverviewPage() {
             <div className="ms-card__head">
               <div>
                 <h2 className="ms-card__title">今日待办</h2>
-                <p className="ms-card__meta">
-                  共 {pendingTotal + lowStock} 项 · 截至{' '}
-                  {new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
-                </p>
+                <p className="ms-card__meta">共 {lowStock + pendingReviews} 项 · 截至 {new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</p>
               </div>
             </div>
             <div className="ms-card__body">
               <div className="ms-todo">
                 <Link className="ms-todo__item" to="/reviews">
-                  <span className="ms-todo__count">{pendingTotal}</span>
+                  <span className="ms-todo__count">{pendingReviews}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">评价待回复</span>
-                    <span className="ms-todo__hint">差评 {summary.bad} 条</span>
+                    <span className="ms-todo__hint">见评价管理</span>
                   </span>
                   <span className="ms-todo__arrow">
                     <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -156,7 +147,7 @@ export function OverviewPage() {
                   <span className="ms-todo__count">{lowStock}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">团购库存不足</span>
-                    <span className="ms-todo__hint">低于 10 份的套餐 {lowStock} 个</span>
+                    <span className="ms-todo__hint">在售 {onSale} 个套餐</span>
                   </span>
                   <span className="ms-todo__arrow">
                     <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -172,8 +163,11 @@ export function OverviewPage() {
         <section className="ms-card">
           <div className="ms-card__head">
             <div>
-              <h2 className="ms-card__title">门店评分</h2>
-              <p className="ms-card__meta">{stores.length} 家门店 · 评分来自经营宝评价数据</p>
+              <h2 className="ms-card__title">门店表现</h2>
+              <p className="ms-card__meta">
+                近 7 天 · 按核销额排序
+                {withMetrics ? '' : '（该账号在经营宝后台本身为 0）'}
+              </p>
             </div>
             <Link className="ms-link" to="/stores">
               门店管理
@@ -184,35 +178,61 @@ export function OverviewPage() {
           </div>
           <div className="ms-card__body ms-card__body--flush ms-scroll">
             <table className="ms-table">
-              <caption className="ms-sr">{stores.length} 家门店的评分与地区</caption>
+              <caption className="ms-sr">{rows.length} 家门店的曝光、点击率、到店、核销额</caption>
               <thead>
                 <tr>
                   <th scope="col">门店</th>
                   <th scope="col" className="r">评分</th>
-                  <th scope="col">城市 / 地址</th>
+                  <th scope="col" className="r">曝光人数</th>
+                  <th scope="col" className="r">曝光访问率</th>
+                  <th scope="col" className="r">访问人数</th>
+                  <th scope="col" className="r" style={{ width: '230px' }}>核销额</th>
                 </tr>
               </thead>
               <tbody>
-                {stores.map((store) => (
+                {rows.map((store, index) => (
                   <tr key={store.id}>
                     <td>
                       <span className="ms-store">
-                        <span className="ms-store__name">{store.name}</span>
-                        <span className="ms-store__meta">门店号 {store.storeNo}</span>
+                        <span className="ms-store__name">
+                          <span className="ms-rank">{String(index + 1).padStart(2, '0')}</span>
+                          {store.name}
+                        </span>
+                        <span className="ms-store__meta">店号 {store.storeNo}</span>
                       </span>
                     </td>
                     <td className="r ms-num">{store.rating.toFixed(2)}</td>
-                    <td className="ms-num">{store.district || '—'}</td>
+                    <td className="r ms-num">{store.exposure.toLocaleString('zh-CN')}</td>
+                    <td className="r ms-num">{store.ctr.toFixed(2)}%</td>
+                    <td className="r ms-num">{store.visits.toLocaleString('zh-CN')}</td>
+                    <td>
+                      <span className="ms-bar-cell">
+                        <span className="ms-bar">
+                          <span className="ms-bar__fill" style={{ width: `${Math.round((store.revenue / maxRevenue) * 100)}%` }} />
+                        </span>
+                        <span className="ms-num">{yuan(store.revenue)}</span>
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="ms-total">
+                  <td>{rows.length} 店合计</td>
+                  <td className="r ms-num">—</td>
+                  <td className="r ms-num">{rows.reduce((sum, row) => sum + row.exposure, 0).toLocaleString('zh-CN')}</td>
+                  <td className="r ms-num">—</td>
+                  <td className="r ms-num">{rows.reduce((sum, row) => sum + row.visits, 0).toLocaleString('zh-CN')}</td>
+                  <td className="r ms-num">{yuan(rows.reduce((sum, row) => sum + row.revenue, 0))}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
 
         <p className="ms-foot">
-          <span>数据口径：评价与门店来自经营宝 · 团购商品来自商品列表</span>
-          <span>数据来自美团经营宝</span>
+          <span>口径：核销额与曝光人数来自经营宝「客流分析 + 核销分析」，与后台同区间数字一致。</span>
+          <span>{data.partial ? '部分数据未同步' : '数据来自美团经营宝'}</span>
         </p>
       </div>
     </>

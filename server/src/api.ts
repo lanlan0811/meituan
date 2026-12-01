@@ -234,16 +234,16 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const trend = snapshots.get(range === '30d' ? 'trend:30' : 'trend:14')
     const stores = snapshots.get('stores')
 
-    // 还没有交易分析采集器时：用门店清单 + 空指标兜底，页面仍能正常渲染
+    // 总览快照还没同步时：门店清单可用就先展示门店，指标位显示 — 并说明原因
     if (!overview) {
       return {
         range,
-        sub: `${stores?.value.length ?? 0} 家门店 · 交易指标尚未接入（等交易分析采集器）`,
+        sub: `${stores?.value.length ?? 0} 家门店 · 还没有同步过运营指标，点「立即同步」拉取真实数据`,
         kpis: [
-          { label: '核销额', value: '—', note: '交易分析未接入' },
-          { label: '到店核销', value: '—', note: '交易分析未接入' },
-          { label: '新客占比', value: '—', note: '交易分析未接入' },
-          { label: '门店均分', value: '—', note: '评价数据见评价页' },
+          { label: '核销额', value: '—', note: '尚未同步' },
+          { label: '到店核销', value: '—', note: '尚未同步' },
+          { label: '曝光人数', value: '—', note: '尚未同步' },
+          { label: '访问人数', value: '—', note: '尚未同步' },
         ],
         stores: stores?.value ?? [],
         trend: { points: [], weekendDates: [] },
@@ -251,11 +251,13 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
         partial: true,
       }
     }
+    // 今日/近 30 天没有门店维度数据时，用门店清单补齐（指标为 0，前端标注口径）
+    const storeRows = overview.value.stores.length > 0 ? overview.value.stores : (stores?.value ?? [])
     return {
       range,
       sub: overview.value.sub,
       kpis: overview.value.kpis,
-      stores: overview.value.stores,
+      stores: storeRows,
       trend: trend?.value ?? { points: [], weekendDates: [] },
       updatedAt: latest(overview.updatedAt, trend?.updatedAt),
       partial: !trend || !snapshots.get('prices'),
@@ -268,8 +270,17 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const settings = snapshots.get('stores:settings')
     const log = snapshots.get('stores:log')
     const prices = snapshots.get('prices')
+    // 用近 7 天的真实指标补全门店行（曝光 / 核销额 / 访问 / 转化率）
+    const metrics = snapshots.get('overview:7d')
+    const metricsById = new Map((metrics?.value.stores ?? []).map((row) => [row.id, row]))
+    const merged = (items?.value ?? []).map((row) => {
+      const hit = metricsById.get(row.id)
+      return hit
+        ? { ...row, exposure: hit.exposure, visits: hit.visits, ctr: hit.ctr, revenue: hit.revenue }
+        : row
+    })
     return {
-      items: items?.value ?? [],
+      items: merged,
       settings: settings?.value ?? {
         businessHours: '09:00 – 20:00',
         cutOffMinutes: 60,

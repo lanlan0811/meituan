@@ -15,8 +15,10 @@ describe('采集器注册表', () => {
     expect(byModule.get('stores')).toBe(true)
     expect(byModule.get('reviews')).toBe(true)
     expect(byModule.get('products')).toBe(true)
+    expect(byModule.get('overview')).toBe(true)
+    expect(byModule.get('trend')).toBe(true)
     const others = [...byModule.entries()].filter(
-      ([module]) => !['reviews', 'stores', 'products'].includes(module),
+      ([module]) => !['reviews', 'stores', 'products', 'overview', 'trend'].includes(module),
     )
     expect(others.every(([, implemented]) => implemented === false)).toBe(true)
   })
