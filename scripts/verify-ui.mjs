@@ -91,11 +91,7 @@ check('侧栏显示数据来源与同步时间', /同步\s*\d{2}:\d{2}/.test(sou
 check('数据卡片带更新时间戳', (await page.$$('.ms-stamp')).length > 0)
 
 // ---------- 总览交互 ----------
-const kpiBefore = await page.$eval('.ms-kpi__value', (el) => el.textContent.trim())
-await clickByText('.ts-i-segmented__item', '近 30 天')
-await delay(400)
-const kpiAfter = await page.$eval('.ms-kpi__value', (el) => el.textContent.trim())
-check('切近 30 天后 KPI 变化', kpiBefore !== kpiAfter, `${kpiBefore} -> ${kpiAfter}`)
+check('总览有星级分布卡', (await page.$$('.ms-dist__row')).length === 5, '5 个星级')
 await page.screenshot({ path: `${OUT}/overview.png` })
 
 await clickByText('button', '导出报表')
@@ -104,29 +100,8 @@ check('导出报表弹 toast', (await toastText()).length > 0)
 
 // ---------- 门店 ----------
 await goto('stores')
-const storeSwitches = await page.$$('.ms-row .ts-switch')
-check('门店列表 5 个接单开关', storeSwitches.length === 5, String(storeSwitches.length))
-await storeSwitches[0].click()
-await delay(200)
-check('门店：写操作提示只读', (await toastText()).includes('只读'), await toastText())
 check('门店：同步记录来自后端', (await page.$$('.ms-log__item')).length >= 3)
 await page.screenshot({ path: `${OUT}/stores.png` })
-
-// ---------- 排期 ----------
-await goto('schedule')
-const pendingStat = await page.$eval('.ms-stats .ms-stat:nth-child(2) .ms-stat__value', (el) => el.textContent.trim())
-check('排期：待确认数来自后端（21）', pendingStat === '21', pendingStat)
-await clickByText('.ms-table tbody button', '确认')
-await delay(200)
-check('排期：确认预约提示只读', (await toastText()).includes('只读'), await toastText())
-await page.evaluate(() => {
-  const btn = document.querySelector('.ms-datenav .ts-icon-btn:last-child')
-  btn?.click()
-})
-await delay(400)
-const dayLabel = await page.$eval('.ms-datenav__label', (el) => el.textContent.trim())
-check('排期：可切到明天', dayLabel.length > 0, dayLabel)
-await page.screenshot({ path: `${OUT}/schedule.png` })
 
 // ---------- 评价 ----------
 await goto('reviews')

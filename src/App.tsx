@@ -6,12 +6,11 @@ import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { ToastProvider, useToast } from './store/ToastStore'
 import { api } from './data/api'
 import { ApiError } from './data/client'
-import { useReviews, useSchedule, useStores } from './data/hooks'
+import { useReviews, useStores } from './data/hooks'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ReviewsPage } from './pages/ReviewsPage'
-import { SchedulePage } from './pages/SchedulePage'
 import { StoresPage } from './pages/StoresPage'
 
 const NAV = [
@@ -31,17 +30,6 @@ const NAV = [
         <rect x="14" y="3" width="7" height="7" rx="1" />
         <rect x="3" y="14" width="7" height="7" rx="1" />
         <rect x="14" y="14" width="7" height="7" rx="1" />
-      </>
-    ),
-  },
-  {
-    key: 'schedule',
-    to: '/schedule',
-    label: '预约排期',
-    icon: (
-      <>
-        <rect x="3" y="5" width="18" height="16" rx="2" />
-        <path d="M3 10h18M8 3v4M16 3v4" />
       </>
     ),
   },
@@ -135,14 +123,12 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const { toast, showToast } = useToast()
   const { meta } = useAuth()
   const stores = useStores()
-  const schedule = useSchedule(0)
   const reviews = useReviews('pending')
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
 
   const counts: Record<string, number> = {
     stores: stores.data?.items.length ?? 0,
-    schedule: schedule.data?.pendingTotal ?? 0,
     reviews: reviews.data?.items.length ?? 0,
   }
 
@@ -214,7 +200,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
                 {counts[item.key] ? (
                   <span
                     className={
-                      item.key === 'schedule' || item.key === 'reviews'
+                      item.key === 'reviews'
                         ? 'ms-nav__count ms-nav__count--alert'
                         : 'ms-nav__count'
                     }
@@ -282,7 +268,6 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
             <Route path="/" element={<Navigate to="/overview" replace />} />
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/stores" element={<StoresPage />} />
-            <Route path="/schedule" element={<SchedulePage />} />
             <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="*" element={<Navigate to="/overview" replace />} />
