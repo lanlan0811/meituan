@@ -243,7 +243,7 @@ describe('同步', () => {
 })
 
 describe('同步健康度（/api/meta）', () => {
-  it('mock 同步成功后 lastSyncRun 为 done，且带 7 个模块结果', async () => {
+  it('mock 同步成功后 lastSyncRun 为 done，且只跑已实现的模块', async () => {
     const { app } = await makeApp()
     await loginByQr(app)
 
@@ -258,7 +258,9 @@ describe('同步健康度（/api/meta）', () => {
     const meta = await app.inject({ method: 'GET', url: '/api/meta' })
     const body = meta.json<{ lastSyncRun?: { status: string; modules: unknown[] } }>()
     expect(body.lastSyncRun?.status).toBe('done')
-    expect(body.lastSyncRun?.modules).toHaveLength(7)
+    // 默认只跑已实现的模块（schedule / prices 未接入，不再放进每次同步）
+    expect(body.lastSyncRun?.modules.length).toBeGreaterThanOrEqual(5)
+    expect(body.lastSyncRun?.modules.length).toBeLessThan(7)
   })
 
   it('最近一次同步失败会进入 meta.warnings（前端可展示）', async () => {

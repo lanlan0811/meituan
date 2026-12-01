@@ -12,6 +12,15 @@ import { getCollector } from './collectors/registry'
 import type { Collector, CollectorContext, CollectorOutput } from './collectors/types'
 
 export const SYNC_MODULES = ['stores', 'overview', 'trend', 'schedule', 'reviews', 'products', 'prices'] as const
+
+/**
+ * 默认同步模块 = 已实现的模块。
+ * 未实现的（schedule / prices）只在显式指定时返回 skipped，
+ * 不再出现在每次同步结果里，避免界面弹「尚未接入，已跳过」。
+ */
+export function defaultSyncModules(implemented: SyncModule[]): SyncModule[] {
+  return SYNC_MODULES.filter((module) => implemented.includes(module))
+}
 export type SyncModule = (typeof SYNC_MODULES)[number]
 
 interface SyncDeps {
@@ -34,15 +43,16 @@ export class SyncService {
     return this.running !== null
   }
 
-  async run(modules: SyncModule[] = [...SYNC_MODULES]): Promise<SyncRunResponse> {
+  async run(modules?: SyncModule[]): Promise<SyncRunResponse> {
     if (this.running) throw new ApiError('SYNC_IN_PROGRESS', '已有同步任务在执行')
+    const targets = modules ?? this.resolveDefaultModules()
     const id = randomUUID()
     const startedAt = nowIso()
     this.running = id
-    this.deps.db.insertSyncRun({ id, startedAt, status: 'running', modules: JSON.stringify(modules) })
+    this.deps.db.insertSyncRun({ id, startedAt, status: 'running', modules: JSON.stringify(targets) })
 
     try {
-      const results = await this.execute(modules, id)
+      const results = await this.execute(targets, id)
       const failed = results.some((item) => item.status === 'failed')
       this.deps.db.updateSyncRun(id, {
         status: failed ? 'failed' : 'done',
@@ -69,13 +79,23 @@ export class SyncService {
     }
   }
 
+  /** 默认只跑已实现的模块；未接入的 schedule / prices 不再出现在每次同步里 */
+  private resolveDefaultModules(): SyncModule[] {
+    const implemented = SYNC_MODULES.filter((module) => {
+      const collector = this.deps.collectors?.(module) ?? getCollector(module)
+      return Boolean(collector?.implemented)
+    })
+    return defaultSyncModules(implemented)
+  }
+
   /** 后台跑，立刻返回 runId（POST /api/sync 用） */
-  start(modules: SyncModule[] = [...SYNC_MODULES]): SyncRunResponse {
+  start(modules?: SyncModule[]): SyncRunResponse {
     if (this.running) throw new ApiError('SYNC_IN_PROGRESS', '已有同步任务在执行')
+    const targets = modules ?? this.resolveDefaultModules()
     const id = randomUUID()
     const startedAt = nowIso()
-    this.deps.db.insertSyncRun({ id, startedAt, status: 'running', modules: JSON.stringify(modules) })
-    void this.execute(modules, id)
+    this.deps.db.insertSyncRun({ id, startedAt, status: 'running', modules: JSON.stringify(targets) })
+    void this.execute(targets, id)
       .then((results) => {
         const failed = results.some((item) => item.status === 'failed')
         this.deps.db.updateSyncRun(id, {
@@ -94,7 +114,7 @@ export class SyncService {
       .finally(() => {
         this.running = null
       })
-    return { runId: id, status: 'running', startedAt, modules: modules.map((module) => ({ module, status: 'skipped', rawCount: 0 })) }
+    return { runId: id, status: 'running', startedAt, modules: targets.map((module) => ({ module, status: 'skipped' as const, rawCount: 0 })) }
   }
 
   get(runId: string): SyncRunResponse | null {
