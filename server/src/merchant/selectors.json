@@ -1,21 +1,19 @@
 {
-  "version": 0,
-  "note": "经营宝登录页/后台的选择器候选。M0 联调时按真实页面校正；代码只读这里，改选择器不用改代码。",
+  "version": 1,
+  "note": "2026-12-01 真实页面实测：经营宝 PC 登录页是 ecom.meituan.com/bizaccount/login.html，登录表单在 epassport.meituan.com iframe；只有「账号登录 / 验证码登录 / 微信登录」，没有美团 App 扫码。微信登录会新开 open.weixin.qq.com 弹窗，二维码是 img[src*='/connect/qrcode']。改页面只需改这里。",
   "loginUrl": "https://e.dianping.com/app/merchant-platform",
   "homeUrl": "https://e.dianping.com/app/merchant-platform",
+  "loginFrameHost": "epassport.meituan.com",
+  "wechatTab": ["text=微信登录", "[class*='wechat']"],
+  "wechatQrHost": "open.weixin.qq.com",
   "qr": [
-    "img[src^='data:image']",
-    ".qrcode img",
+    "img[src*='/connect/qrcode']",
+    "img[src*='qrcode']",
+    "canvas",
     "[class*='qrcode'] img",
-    "[class*='qr'] canvas",
-    "canvas"
+    "[class*='qrcode'] canvas"
   ],
-  "passwordTab": [
-    "text=账号密码登录",
-    "text=密码登录",
-    "[role='tab']:has-text('密码')",
-    "text=账号登录"
-  ],
+  "passwordTab": ["text=账号登录", "text=密码登录", "[role='tab']:has-text('密码')"],
   "accountInput": [
     "input[name='username']",
     "input[name='account']",
@@ -26,11 +24,10 @@
   "passwordInput": ["input[name='password']", "input[type='password']"],
   "captchaInput": ["input[placeholder*='验证码']", "input[name='captcha']"],
   "captchaImage": ["img[src*='captcha']", "[class*='captcha'] img"],
-  "submit": [
-    "button[type='submit']",
-    "button:has-text('登录')",
-    "[class*='login'] button"
-  ],
+  "submit": ["button[type='submit']", "button:has-text('登录')", "[class*='login'] button"],
   "loggedInMarker": ["[class*='merchant']", "[class*='sidebar']", "text=经营宝"],
+  "scanSuccessText": ["扫描成功", "已扫码", "请在手机", "确认登录"],
+  "qrExpiredText": ["二维码已过期", "二维码失效", "刷新二维码"],
+  "loginCookieNames": ["dper", "dper2", "dper3"],
   "errorText": ["[class*='error']", "[class*='tip']", "[class*='message']"]
 }

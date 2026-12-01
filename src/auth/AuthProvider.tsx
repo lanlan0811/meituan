@@ -12,6 +12,7 @@ interface AuthValue {
   /** 后端连不上时的错误（数据服务没启动） */
   offline: ApiError | null
   isMock: boolean
+  dataSource: string
   refresh: () => void
 }
 
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading: sessionQuery.isLoading,
       offline,
       isMock: (metaQuery.data?.dataSource ?? 'mock') === 'mock',
+      dataSource: metaQuery.data?.dataSource ?? 'mock',
       refresh,
     }),
     [sessionQuery.data, metaQuery.data, sessionQuery.isLoading, offline, refresh],

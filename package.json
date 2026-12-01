@@ -25,7 +25,9 @@
     "probe:merchant": "pnpm --filter @dental-ops/server probe",
     "analyze:probe": "pnpm --filter @dental-ops/server analyze:probe",
     "discover:merchant": "pnpm --filter @dental-ops/server discover",
-    "capture:live": "pnpm --filter @dental-ops/server capture"
+    "capture:live": "pnpm --filter @dental-ops/server capture",
+    "dev:real": "node scripts/dev-real.mjs",
+    "api:real": "node scripts/api-real.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.7",

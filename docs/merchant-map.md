@@ -68,6 +68,14 @@
 备注（是否随日期范围变化、是否有权限限制）：
 ```
 
+## 4.3 登录页实测（2026-12-01）
+
+- PC 登录页：`ecom.meituan.com/bizaccount/login.html`，表单在 `epassport.meituan.com` iframe 里；
+- 登录方式只有「账号登录 / 验证码登录 / 微信登录」，**没有美团 App 扫码**；
+- 微信登录弹窗 `open.weixin.qq.com/connect/qrconnect`，二维码是 `img[src*='/connect/qrcode']`；
+- 登录成功判定：URL 回到 `e.dianping.com/app/merchant-platform` 且存在 `dper` cookie；
+- 详细流程见 `docs/login-flow.md`；演示模式的二维码是占位图，不能扫。
+
 ## 5. 已知风险与对策
 
 | 风险 | 对策 |

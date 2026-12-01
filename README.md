@@ -94,9 +94,21 @@ pnpm probe:merchant   # 打开有头浏览器，手动登录经营宝并点一�
 pnpm analyze:probe    # 读最近的 probe 结果，生成 docs/probe/analysis-*.md（接口清单 + 按模块归类）
 ```
 
-`verify:ui` 覆盖 28 项：未登录落登录页、模拟扫码进入总览、KPI 切换、门店开关只读提示、排期待确认 21 条、确认预约只读、评价抽屉/模板/发布只读、价格矩阵 8 处差异、刷新免登录、**会话失效 → 横幅 → 旧数据可读 → 一键重登恢复**、**同步失败告警条 → 恢复后消失**、1024 窄屏、无 JS 报错。
+`verify:ui` 覆盖 23 项：未登录落登录页、模拟扫码进入总览、星级分布、门店页真实数据、评价抽屉/模板/发布只读、价格矩阵差异、刷新免登录、**会话失效 → 横幅 → 旧数据可读 → 一键重登恢复**、**同步失败告警条 → 恢复后消失**、1024 窄屏、无 JS 报错。
 
-当前实测：`verify:server` 39/39、`verify:ui` 28/28、`verify:desktop` 14/14（含关窗进托盘）、`verify:design` 位置偏移 0。
+当前实测：`verify:server` 45/45、`verify:ui` 23/23、`verify:desktop` 13/13（含关窗进托盘）。
+`verify:design` 比对的是重构前的 5 店 mock 原型（含已删除的预约排期），页面已按经营宝真实数据重构，需重新出原型后再启用。
+
+真实登录（微信扫码 / 账号密码）：
+
+```bash
+pnpm dev:real    # 前端 + 真实后端（merchant-web）
+pnpm api:real    # 只起真实后端
+# 复用已开调试端口的 Edge：
+MERCHANT_CDP_URL=http://127.0.0.1:9222 MERCHANT_AUTO_ADOPT=1 pnpm api:real
+```
+
+登录实现与状态机见 `docs/login-flow.md`。
 
 ## 工程约定
 

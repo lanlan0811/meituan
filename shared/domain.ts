@@ -250,6 +250,8 @@ export interface QrStatusResponse {
   status: QrStatus
   account?: AccountInfo
   message?: string
+  /** 运营宝登录页给用户的额外提示（例如「请用微信扫一扫」） */
+  hint?: string
 }
 
 export type ChallengeType = 'captcha' | 'sms' | 'slider'

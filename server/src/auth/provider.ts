@@ -23,4 +23,6 @@ export interface AuthProvider {
   page?(): Promise<Page>
   /** 仅 mock 数据源：模拟一次扫码成功，给自动化测试和本地演示用 */
   confirmQr?(challengeId: string): Promise<void>
+  /** 仅 mock 数据源：只标记「已扫码」，不完成登录（用于验证「已扫码」提示） */
+  scanQr?(challengeId: string): Promise<void>
 }

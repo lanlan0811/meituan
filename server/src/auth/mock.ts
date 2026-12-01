@@ -116,6 +116,13 @@ export class MockAuthProvider implements AuthProvider {
     state.confirmed = true
   }
 
+  /** 只进入「已扫码，等待确认」状态，用于验证前端提示 */
+  async scanQr(challengeId: string): Promise<void> {
+    const state = this.qr.get(challengeId)
+    if (!state) throw new ApiError('CHALLENGE_EXPIRED', '二维码已过期，请刷新')
+    state.scanned = true
+  }
+
   async pollQr(challengeId: string): Promise<QrStatusResponse> {
     const state = this.qr.get(challengeId)
     if (!state) return { status: 'expired', message: '二维码已过期，请刷新' }

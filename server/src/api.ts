@@ -200,6 +200,19 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return session.info()
   })
 
+  /**
+   * 仅 mock 数据源的调试接口：只把二维码置为「已扫码、待确认」，
+   * 用来验证前端「已扫码，请在手机上确认」提示（verify:ui 会调它）。
+   */
+  app.post<{ Params: { id: string } }>('/api/auth/_debug/qr/:id/scan', async (request) => {
+    if (config.dataSource !== 'mock') {
+      throw new ApiError('NOT_SUPPORTED', '只有 mock 数据源提供调试用扫码接口')
+    }
+    if (!provider.scanQr) throw new ApiError('NOT_SUPPORTED', '当前数据源不支持模拟扫码')
+    await provider.scanQr(request.params.id)
+    return { status: 'ok' as const }
+  })
+
   /* ---------------- 只读数据 ---------------- */
 
   app.get('/api/overview', async (request) => {

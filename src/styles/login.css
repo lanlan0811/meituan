@@ -120,6 +120,58 @@
   flex-wrap: wrap;
 }
 .login__count { font-family: var(--ts-font-mono); color: var(--ts-color-text-secondary); }
+.login__mode {
+  margin: 0;
+  padding: var(--ts-space-2) var(--ts-space-3);
+  border-radius: var(--ts-radius-sm);
+  background: var(--ts-color-bg-sunken);
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-xs);
+}
+.login__mode--demo {
+  background: var(--ts-color-status-warning-bg);
+  color: var(--ts-color-status-warning);
+}
+.login__qrbox--demo { border-style: solid; border-color: var(--ts-color-border-subtle); }
+.login__demo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ts-space-1);
+  text-align: center;
+  color: var(--ts-color-text-muted);
+  padding: var(--ts-space-4);
+}
+.login__demo .ts-icon { width: 40px; height: 40px; color: var(--ts-color-text-secondary); }
+.login__demo span { font-size: var(--ts-fs-sm); font-weight: var(--ts-fw-medium); color: var(--ts-color-text-primary); }
+.login__demo p { margin: 0; font-size: var(--ts-fs-xs); }
+.login__scanned {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ts-space-2);
+  padding: var(--ts-space-3);
+  border-radius: var(--ts-radius-md);
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 92%, transparent);
+  color: var(--ts-color-text-primary);
+  font-size: var(--ts-fs-sm);
+  text-align: center;
+}
+.login__qrbox { position: relative; }
+.login__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--ts-color-border-default);
+  border-top-color: var(--ts-color-text-primary);
+  border-radius: var(--ts-radius-full);
+  animation: login-spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes login-spin {
+  to { transform: rotate(360deg); }
+}
 .login__form { display: flex; flex-direction: column; gap: var(--ts-space-3); }
 .login__field { display: flex; flex-direction: column; gap: var(--ts-space-1); }
 .login__label { font-size: var(--ts-fs-xs); color: var(--ts-color-text-muted); }

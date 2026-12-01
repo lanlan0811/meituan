@@ -5,7 +5,7 @@ const { app } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const ROUTES = ['overview', 'stores', 'schedule', 'reviews', 'products']
+const ROUTES = ['overview', 'stores', 'reviews', 'products']
 const OUT_DIR = path.join(process.cwd(), 'artifacts', 'desktop')
 const API = 'http://127.0.0.1:8787'
 

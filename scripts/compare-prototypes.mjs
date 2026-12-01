@@ -10,7 +10,7 @@ import { ensureApi, ensurePreview, findBrowser } from './lib/runtime.mjs'
 
 const PORT = 4173
 const APP = process.env.APP_URL ?? `http://localhost:${PORT}/#/`
-const PAGES = ['overview', 'stores', 'schedule', 'reviews', 'products']
+const PAGES = ['overview', 'stores', 'reviews', 'products']
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : PAGES
 const THRESHOLD = Number(process.env.DIFF_THRESHOLD ?? 2)
 const protoDir = '.dsh-canvas/pages'

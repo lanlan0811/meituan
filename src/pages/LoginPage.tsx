@@ -19,7 +19,8 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
   const [tab, setTab] = useState<TabKey>('qr')
   const [qr, setQr] = useState<QrChallenge | null>(null)
   const [qrError, setQrError] = useState<string | null>(null)
-  const [qrState, setQrState] = useState<'loading' | 'ready' | 'expired'>('loading')
+  const [qrState, setQrState] = useState<'loading' | 'ready' | 'scanned' | 'expired' | 'error'>('loading')
+  const [qrMessage, setQrMessage] = useState<string | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -51,9 +52,13 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
             if (result.status === 'confirmed') {
               stopPolling()
               finish()
+            } else if (result.status === 'scanned') {
+              setQrState('scanned')
+              setQrMessage(result.message ?? '已扫码，请在手机上确认登录')
             } else if (result.status === 'expired' || result.status === 'failed') {
               stopPolling()
               setQrState('expired')
+              setQrMessage(result.message ?? null)
             }
           })
           .catch(() => {
@@ -68,6 +73,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
     stopPolling()
     setQrState('loading')
     setQrError(null)
+    setQrMessage(null)
     try {
       const challenge = await api.startQr()
       setQr(challenge)
@@ -76,7 +82,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)))
       startPolling(challenge.challengeId)
     } catch (err) {
-      setQrState('expired')
+      setQrState('error')
       setQrError(err instanceof ApiError ? err.message : '二维码获取失败')
     }
   }, [startPolling])
@@ -169,7 +175,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
     <div className={variant === 'overlay' ? 'login login--overlay' : 'login'}>
       <div className="login__brand">
         <span className="login__logo">管理系统</span>
-        <p className="login__tagline">美团口腔 · 5 店统一运营后台</p>
+        <p className="login__tagline">美团经营宝 · 统一运营后台</p>
         <ul className="login__points">
           <li>登录后直接进入系统界面，数据全部来自美团经营宝接口</li>
           <li>登录态保存在本机，重启后仍保持登录，除非手动退出</li>
@@ -181,7 +187,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       <div className="login__card">
         <div className="login__head">
           <h1 className="login__title">登录经营宝账号</h1>
-          <p className="login__sub">扫码登录最稳；账号密码登录遇到验证码时，验证码会在下面显示</p>
+          <p className="login__sub">扫码登录走微信；账号密码遇到验证码时，验证码会显示在下面</p>
         </div>
 
         <Tabs<TabKey>
@@ -198,31 +204,65 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
           ]}
         />
 
+        {isMock ? (
+          <p className="login__mode login__mode--demo">
+            当前是<strong>演示数据源</strong>，二维码不是真实登录码，不能扫码；点下面的按钮即可进入演示数据。
+          </p>
+        ) : (
+          <p className="login__mode">当前连接真实美团经营宝，扫码后请用微信确认登录。</p>
+        )}
+
         {tab === 'qr' ? (
           <div className="login__panel">
-            <div className="login__qrbox">
+            <div className={isMock ? 'login__qrbox login__qrbox--demo' : 'login__qrbox'}>
               {qrState === 'loading' ? <div className="login__qr-skeleton" aria-label="二维码加载中" /> : null}
-              {qrState === 'ready' && qr ? (
-                <img className="login__qr" src={qr.image} alt="美团经营宝登录二维码" />
+
+              {isMock && qrState !== 'loading' ? (
+                <div className="login__demo">
+                  <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                    <path d="M14 14h3v3h-3zM19 19h2v2h-2z" />
+                  </svg>
+                  <span>演示模式</span>
+                  <p>这张二维码是画的，不能扫码登录。</p>
+                </div>
               ) : null}
-              {qrState === 'expired' ? (
+
+              {!isMock && (qrState === 'ready' || qrState === 'scanned') && qr?.image ? (
+                <img className="login__qr" src={qr.image} alt="微信扫码登录二维码" />
+              ) : null}
+
+              {qrState === 'scanned' ? (
+                <div className="login__scanned" role="status">
+                  <span className="login__spinner" aria-hidden="true" />
+                  <span>{qrMessage ?? '已扫码，请在手机上确认登录'}</span>
+                </div>
+              ) : null}
+
+              {qrState === 'expired' || qrState === 'error' ? (
                 <div className="login__qrexpired">
-                  <span>{qrError ?? '二维码已过期'}</span>
+                  <span>{qrError ?? qrMessage ?? '二维码已过期'}</span>
                   <button type="button" className="ts-btn ts-btn--sm ts-btn--secondary" onClick={() => void startQr()}>
-                    刷新二维码
+                    {qrState === 'error' ? '重试' : '刷新二维码'}
                   </button>
                 </div>
               ) : null}
             </div>
 
             <p className="login__hint">
-              {qrState === 'ready' && qr ? (
+              {isMock ? (
+                '演示数据源：不会连接美团，也不会出现微信授权。'
+              ) : qrState === 'ready' || qrState === 'scanned' ? (
                 <>
-                  请用<strong>美团 / 美团经营宝 App</strong>扫码确认
+                  请用<strong>微信</strong>扫一扫，扫完在手机上点「允许」
                   {secondsLeft > 0 ? <span className="login__count">{secondsLeft}s</span> : null}
                 </>
+              ) : qrState === 'error' ? (
+                '登录页结构可能变了，可改用「账号密码」登录，或点重试。'
               ) : (
-                qr?.hint ?? '二维码有效期 2 分钟，过期后可刷新'
+                qr?.hint ?? '二维码有效期 3 分钟，过期后可刷新'
               )}
             </p>
 
