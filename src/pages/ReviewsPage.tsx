@@ -84,7 +84,7 @@ export function ReviewsPage() {
         <div>
           <h1 className="ms-title">评价管理</h1>
           <p className="ms-sub">
-            近 30 天 {summary.total} 条评价 · 5 家门店汇总 · 待回复 {pendingCount} 条
+            近 30 天 {summary.total} 条评价 · {storeOptions.length} 家门店汇总 · 待回复 {pendingCount} 条
           </p>
         </div>
         <div className="ms-top__actions">
@@ -275,7 +275,7 @@ export function ReviewsPage() {
                       <path d="M12 7v6M12 16.5v.5" />
                     </svg>
                     <span>
-                      <strong>罗湖口岸店</strong>的价格类差评集中在补牙材料差价，建议在团购页写清进口与国产树脂的价差。
+                      近 30 天共 <strong>{summary.total}</strong> 条评价，平均分 <strong>{summary.score}</strong>。
                     </span>
                   </div>
                   <div className="ms-insight__item">
@@ -284,7 +284,8 @@ export function ReviewsPage() {
                       <path d="M12 7v5l3.5 2" />
                     </svg>
                     <span>
-                      <strong>南山旗舰店</strong>10:00–11:00 出现 2 条等待类差评，周末该时段已满号，可把新客改约到 09:00。
+                      待回复 <strong>{pendingCount}</strong> 条；差评 <strong>{summary.bad}</strong> 条，差评回复率{' '}
+                      <strong>{summary.replyRate}%</strong>。
                     </span>
                   </div>
                   <div className="ms-insight__item">
@@ -293,7 +294,8 @@ export function ReviewsPage() {
                       <path d="M7.5 12.5l3 3 6-6" />
                     </svg>
                     <span>
-                      5 家门店中，<strong>福田中心店</strong>回复最快，平均 42 分钟。
+                      {storeOptions.length} 家门店，5 星评价{' '}
+                      <strong>{data.dist.find((item) => item.star === 5)?.count ?? 0}</strong> 条。
                     </span>
                   </div>
                 </div>

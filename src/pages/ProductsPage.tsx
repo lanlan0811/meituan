@@ -141,43 +141,51 @@ export function ProductsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {products.map((product) => (
-                          <tr key={product.id}>
-                            <td>
-                              <span className="ms-prod">
-                                <span className="ms-prod__name">{product.name}</span>
-                                <span className="ms-prod__meta">{product.meta}</span>
-                              </span>
-                            </td>
-                            <td className="r ms-price">{formatPrice(product.price)}</td>
-                            <td className="r ms-num">{product.sold}</td>
-                            <td className="r ms-num">{product.stock === null ? '不限' : product.stock}</td>
-                            <td>
-                              <span className="ms-cover">
-                                {Array.from({ length: 5 }, (_, index) => (
-                                  <i key={index} className={index < product.coverage ? undefined : 'is-off'} />
-                                ))}
-                                <span className="ms-cover__num">{product.coverage}/5</span>
-                              </span>
-                            </td>
-                            <td>
-                              {product.status === 'low' ? (
-                                <span className="ts-badge ts-badge--warning">库存预警</span>
-                              ) : (
-                                <span className="ts-badge ts-badge--success">在售</span>
-                              )}
-                            </td>
-                            <td className="r">
-                              <button
-                                type="button"
-                                className="ts-btn ts-btn--sm ts-btn--ghost"
-                                onClick={() => readOnly(`编辑「${product.name}」`)}
-                              >
-                                编辑
-                              </button>
+                        {products.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="ms-empty">
+                              经营宝暂未提供团购商品数据（该模块未接入）
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          products.map((product) => (
+                            <tr key={product.id}>
+                              <td>
+                                <span className="ms-prod">
+                                  <span className="ms-prod__name">{product.name}</span>
+                                  <span className="ms-prod__meta">{product.meta}</span>
+                                </span>
+                              </td>
+                              <td className="r ms-price">{formatPrice(product.price)}</td>
+                              <td className="r ms-num">{product.sold}</td>
+                              <td className="r ms-num">{product.stock === null ? '不限' : product.stock}</td>
+                              <td>
+                                <span className="ms-cover">
+                                  {Array.from({ length: 5 }, (_, index) => (
+                                    <i key={index} className={index < product.coverage ? undefined : 'is-off'} />
+                                  ))}
+                                  <span className="ms-cover__num">{product.coverage}/5</span>
+                                </span>
+                              </td>
+                              <td>
+                                {product.status === 'low' ? (
+                                  <span className="ts-badge ts-badge--warning">库存预警</span>
+                                ) : (
+                                  <span className="ts-badge ts-badge--success">在售</span>
+                                )}
+                              </td>
+                              <td className="r">
+                                <button
+                                  type="button"
+                                  className="ts-btn ts-btn--sm ts-btn--ghost"
+                                  onClick={() => readOnly(`编辑「${product.name}」`)}
+                                >
+                                  编辑
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>

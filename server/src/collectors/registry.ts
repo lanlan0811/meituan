@@ -2,6 +2,7 @@ import { ApiError } from '../api-error'
 import type { SyncModule } from '../sync'
 import type { Collector } from './types'
 import { reviewsCollector } from './reviews'
+import { storesCollector } from './stores'
 
 export interface CollectorMeta {
   module: SyncModule
@@ -61,6 +62,7 @@ const DEFINITIONS: CollectorMeta[] = [
 
 /** 已实现的采集器（其余仍是占位，同步时明确报「未实现」） */
 const IMPLEMENTED: Partial<Record<SyncModule, Collector>> = {
+  stores: storesCollector,
   reviews: reviewsCollector,
 }
 

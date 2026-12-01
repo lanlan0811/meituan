@@ -135,23 +135,31 @@ export function SchedulePage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.store}>
-                    <th scope="row">
-                      <span className="ms-grid__store">
-                        <span className="ms-grid__name">{row.store}</span>
-                        <span className="ms-num">{loadOf(row.slots)}%</span>
-                      </span>
-                    </th>
-                    {row.slots.map(([used, cap], index) => (
-                      <td key={`${row.store}-${SLOT_LABELS[index]}`}>
-                        <span className={`ms-cell ms-cell--${cellLevel(used, cap)}`}>
-                          {used}/{cap}
-                        </span>
-                      </td>
-                    ))}
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={SLOT_LABELS.length + 1} className="ms-empty">
+                      经营宝暂未提供预约排期数据（该模块未接入）
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  rows.map((row) => (
+                    <tr key={row.store}>
+                      <th scope="row">
+                        <span className="ms-grid__store">
+                          <span className="ms-grid__name">{row.store}</span>
+                          <span className="ms-num">{loadOf(row.slots)}%</span>
+                        </span>
+                      </th>
+                      {row.slots.map(([used, cap], index) => (
+                        <td key={`${row.store}-${SLOT_LABELS[index]}`}>
+                          <span className={`ms-cell ms-cell--${cellLevel(used, cap)}`}>
+                            {used}/{cap}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
             <div className="ms-legend">

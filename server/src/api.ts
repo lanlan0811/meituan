@@ -206,8 +206,26 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     requireAuth()
     const range = parse(rangeSchema, (request.query as { range?: string }).range ?? '7d', 'range')
     const overview = snapshots.get(`overview:${range}`)
-    if (!overview) throw new ApiError('UPSTREAM_FAILED', '还没有运营数据，先点一次同步')
     const trend = snapshots.get(range === '30d' ? 'trend:30' : 'trend:14')
+    const stores = snapshots.get('stores')
+
+    // 还没有交易分析采集器时：用门店清单 + 空指标兜底，页面仍能正常渲染
+    if (!overview) {
+      return {
+        range,
+        sub: `${stores?.value.length ?? 0} 家门店 · 交易指标尚未接入（等交易分析采集器）`,
+        kpis: [
+          { label: '核销额', value: '—', note: '交易分析未接入' },
+          { label: '到店核销', value: '—', note: '交易分析未接入' },
+          { label: '新客占比', value: '—', note: '交易分析未接入' },
+          { label: '门店均分', value: '—', note: '评价数据见评价页' },
+        ],
+        stores: stores?.value ?? [],
+        trend: { points: [], weekendDates: [] },
+        updatedAt: stores?.updatedAt ?? '',
+        partial: true,
+      }
+    }
     return {
       range,
       sub: overview.value.sub,
@@ -222,12 +240,11 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/api/stores', async () => {
     requireAuth()
     const items = snapshots.get('stores')
-    if (!items) throw new ApiError('UPSTREAM_FAILED', '还没有门店数据，先点一次同步')
     const settings = snapshots.get('stores:settings')
     const log = snapshots.get('stores:log')
     const prices = snapshots.get('prices')
     return {
-      items: items.value,
+      items: items?.value ?? [],
       settings: settings?.value ?? {
         businessHours: '09:00 – 20:00',
         cutOffMinutes: 60,
@@ -236,7 +253,7 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
       },
       syncLog: log?.value ?? [],
       priceDiffs: prices ? countPriceDiffs(prices.value.rows) : 0,
-      updatedAt: latest(items.updatedAt, prices?.updatedAt),
+      updatedAt: latest(items?.updatedAt, prices?.updatedAt),
     }
   })
 
@@ -244,7 +261,21 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     requireAuth()
     const day = parse(daySchema, (request.query as { day?: string }).day ?? '0', 'day')
     const snapshot = snapshots.get(`schedule:${day}`)
-    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有排期数据，先点一次同步')
+    if (!snapshot) {
+      const date = new Date()
+      date.setDate(date.getDate() + Number(day))
+      return {
+        day: Number(day) as DayOffset,
+        label: `${date.getMonth() + 1}月${date.getDate()}日`,
+        weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()],
+        capacity: [],
+        pending: [],
+        pendingTotal: 0,
+        cancelReasons: [],
+        stats: { used: 0, total: 0, pending: 0, fullSlots: 0, arrivalRate: 0 },
+        updatedAt: '',
+      }
+    }
     return {
       day: Number(day) as DayOffset,
       label: snapshot.value.label,
@@ -264,8 +295,16 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const status = parse(statusSchema, query.status ?? 'pending', 'status')
     const list = snapshots.get(`reviews:${status}`)
     const meta = snapshots.get('reviews:meta')
-    if (!list || !meta) throw new ApiError('UPSTREAM_FAILED', '还没有评价数据，先点一次同步')
-    const items = query.store ? list.value.filter((item) => item.store === query.store) : list.value
+    const items = (list?.value ?? []).filter((item) => (query.store ? item.store === query.store : true))
+    if (!list || !meta) {
+      return {
+        items,
+        summary: { score: 0, total: 0, bad: 0, replied: 0, replyRate: 0 },
+        dist: [5, 4, 3, 2, 1].map((star) => ({ star, count: 0 })),
+        reasons: [],
+        updatedAt: '',
+      }
+    }
     return {
       items,
       summary: meta.value.summary,
@@ -278,14 +317,15 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/api/products', async () => {
     requireAuth()
     const snapshot = snapshots.get('products')
-    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有商品数据，先点一次同步')
-    return { items: snapshot.value, updatedAt: snapshot.updatedAt }
+    return { items: snapshot?.value ?? [], updatedAt: snapshot?.updatedAt ?? '' }
   })
 
   app.get('/api/prices', async () => {
     requireAuth()
     const snapshot = snapshots.get('prices')
-    if (!snapshot) throw new ApiError('UPSTREAM_FAILED', '还没有价格数据，先点一次同步')
+    if (!snapshot) {
+      return { stores: [], storeNos: [], rows: [], diffs: 0, maxGap: 0, updatedAt: '' }
+    }
     return {
       stores: snapshot.value.stores,
       storeNos: snapshot.value.storeNos,

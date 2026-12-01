@@ -186,7 +186,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
         <aside className="ms-side">
           <div className="ms-brand">
             <span className="ms-brand__name">管理系统</span>
-            <span className="ms-brand__meta">美团 · 口腔 · 5 店</span>
+            <span className="ms-brand__meta">美团 · 经营宝 · {stores.data?.items.length ?? 0} 店</span>
           </div>
 
           <nav className="ms-nav" aria-label="主导航">

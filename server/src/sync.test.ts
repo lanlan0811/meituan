@@ -109,8 +109,8 @@ describe('真实通道同步编排', () => {
       collect: async () =>
         output(
           version === 0
-            ? { code: 0, data: [{ id: 1 }] }
-            : { code: 0, data: [{ id: 1, title: '新字段' }] },
+            ? { code: 0, data: { id: 1 } }
+            : { code: 0, data: { id: 1, title: '新字段' } },
         ),
     })
 

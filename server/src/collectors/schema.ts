@@ -13,18 +13,20 @@ export function schemaHash(value: unknown, depth = 3): string {
   return sha256(stableShape(value, depth))
 }
 
+/**
+ * 结构指纹：只看「每一层出现了哪些键」，不看值、不看数组元素、不看 null/类型变化。
+ * 这样列表从空到有数据、字段值变 null 都不会误报；只有接口真的增删/改名键时才变。
+ */
 export function stableShape(value: unknown, depth = 3): string {
   if (depth < 0) return '…'
-  if (value === null) return 'null'
-  if (Array.isArray(value)) {
-    // 数组只看第一个对象的形状（同一接口的元素结构通常一致）
-    return `[${value.length ? stableShape(value[0], depth - 1) : ''}]`
-  }
-  if (typeof value === 'object') {
+  if (Array.isArray(value)) return '[]'
+  if (value !== null && typeof value === 'object') {
+    if (depth === 0) return '{…}'
     const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
     return `{${entries.map(([key, item]) => `${key}:${stableShape(item, depth - 1)}`).join(',')}}`
   }
-  return typeof value
+  // 标量（含 null）一律记成 v：值类型/空值变化不算接口改版
+  return 'v'
 }
 
 /** 给 probe/排障用的可读结构摘要：嵌套键名 + 数组长度 + 标量类型 */

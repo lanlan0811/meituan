@@ -10,10 +10,11 @@ describe('采集器注册表', () => {
     }
   })
 
-  it('已实现的模块（reviews）标记为 implemented，其余仍然是占位', () => {
+  it('已实现的模块（stores/reviews）标记为 implemented，其余仍然是占位', () => {
     const byModule = new Map(listCollectors().map((item) => [item.module, item.implemented]))
+    expect(byModule.get('stores')).toBe(true)
     expect(byModule.get('reviews')).toBe(true)
-    const others = [...byModule.entries()].filter(([module]) => module !== 'reviews')
+    const others = [...byModule.entries()].filter(([module]) => module !== 'reviews' && module !== 'stores')
     expect(others.every(([, implemented]) => implemented === false)).toBe(true)
   })
 

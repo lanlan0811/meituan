@@ -9,9 +9,9 @@ describe('schema 指纹', () => {
   })
 
   it('字段增删 / 改名 → hash 变化', () => {
-    const base = { code: 0, data: { list: [{ id: 1, name: 'A' }] } }
-    const renamed = { code: 0, data: { list: [{ id: 1, title: 'A' }] } }
-    const added = { code: 0, data: { list: [{ id: 1, name: 'A' }], total: 1 } }
+    const base = { code: 0, data: { id: 1, name: 'A' } }
+    const renamed = { code: 0, data: { id: 1, title: 'A' } }
+    const added = { code: 0, data: { id: 1, name: 'A', total: 1 } }
     expect(schemaHash(base)).not.toBe(schemaHash(renamed))
     expect(schemaHash(base)).not.toBe(schemaHash(added))
   })
@@ -26,9 +26,9 @@ describe('schema 指纹', () => {
     expect(schemaHash(shallow, 1)).toBe(schemaHash(deeper, 1))
   })
 
-  it('stableShape 对数组只看首个元素', () => {
-    // 第二个元素多了 extra 字段也不影响指纹：同一接口的元素结构视为一致
-    expect(stableShape([{ id: 1 }, { id: 2, extra: true }])).toBe('[{id:number}]')
+  it('数组元素变化不影响指纹（列表空/非空不算接口改版）', () => {
+    expect(stableShape([{ id: 1 }, { id: 2, extra: true }])).toBe('[]')
+    expect(schemaHash({ list: [] })).toBe(schemaHash({ list: [{ id: 1, title: 'x' }] }))
   })
 })
 

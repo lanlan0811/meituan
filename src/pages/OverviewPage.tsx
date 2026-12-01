@@ -123,7 +123,7 @@ export function OverviewPage() {
               <div>
                 <h2 className="ms-card__title">核销额趋势</h2>
                 <p className="ms-card__meta">
-                  近 {data.trend.points.length || 14} 天 · 5 店合计
+                  {data.trend.points.length ? `近 ${data.trend.points.length} 天 · ${stores.length} 店合计` : '暂无趋势数据（交易分析未接入）'}
                   <DataStamp updatedAt={data.updatedAt} stale={data.partial} />
                 </p>
               </div>
@@ -132,7 +132,7 @@ export function OverviewPage() {
             <div className="ms-card__body">
               <TrendChart series={data.trend} />
               <p className="ms-insight">
-                周末日均 <span className="ms-num">¥35,250</span>，比工作日高 22%；南山与福田贡献了近 7 天核销额的 55%。
+                共 {stores.length} 家门店 · 数据来自美团经营宝；交易指标接入后这里会显示趋势解读。
               </p>
             </div>
           </section>
@@ -162,7 +162,7 @@ export function OverviewPage() {
                   <span className="ms-todo__count">{pendingTotal}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">预约待确认</span>
-                    <span className="ms-todo__hint">最早 14:00 · 南山旗舰店</span>
+                    <span className="ms-todo__hint">{pendingTotal} 条待确认</span>
                   </span>
                   <span className="ms-todo__arrow">
                     <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -174,7 +174,7 @@ export function OverviewPage() {
                   <span className="ms-todo__count">{lowStock}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">团购库存不足</span>
-                    <span className="ms-todo__hint">种植牙 6 份 · 补牙 9 份</span>
+                    <span className="ms-todo__hint">低于 10 份的套餐 {lowStock} 个</span>
                   </span>
                   <span className="ms-todo__arrow">
                     <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -186,7 +186,7 @@ export function OverviewPage() {
                   <span className="ms-todo__count">{expiring}</span>
                   <span className="ms-todo__text">
                     <span className="ms-todo__label">授权 7 天内到期</span>
-                    <span className="ms-todo__hint">到期后停止接单与核销同步</span>
+                    <span className="ms-todo__hint">{expiring} 家门店需要续期</span>
                   </span>
                   <span className="ms-todo__arrow">
                     <svg className="ts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -259,7 +259,7 @@ export function OverviewPage() {
               </tbody>
               <tfoot>
                 <tr className="ms-total">
-                  <td>5 店合计</td>
+                  <td>{stores.length} 店合计</td>
                   <td className="r ms-num">{(totals.rating / Math.max(1, rows.length)).toFixed(2)}</td>
                   <td className="r ms-num">{Math.round(totals.exposure).toLocaleString('zh-CN')}</td>
                   <td className="r ms-num">5.6%</td>
@@ -273,7 +273,7 @@ export function OverviewPage() {
         </section>
 
         <p className="ms-foot">
-          <span>龙华壹城店点击率 3.7%，为 5 店最低，建议检查团购主图与起送价。</span>
+          <span>共 {stores.length} 家门店 · 交易指标接入后这里会显示门店对比与建议。</span>
           <span>{data.partial ? '部分数据未接入' : '数据来自美团经营宝'}</span>
         </p>
       </div>
