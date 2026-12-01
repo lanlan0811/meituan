@@ -89,10 +89,51 @@
 - 同步编排：`server/src/sync.ts`
 - 待补采集器：`server/src/collectors/<module>.ts`
 
-## 8. 首轮真实探测记录（2026-12-01）
+## 9. 已抓到的真实接口（2026-12-01，CDP 实机操作）
+
+用带 `--remote-debugging-port=9222` 的 Edge（`dental-ops` profile）接管页面后，去掉了 driver.js 引导遮罩，
+点开菜单抓到以下真实接口（样本在 `docs/probe/mods-*.json` / `final-*.json`，均不入库）：
+
+### 9.1 评价（微应用 `/vg-platform-reviewmanage/rating-management/index.html`）
+
+| 接口 | 用途 | 关键字段 |
+| --- | --- | --- |
+| `GET /gateway/merchant/review/shop/dataList` | 门店维度评分概览 | `dpShopId, shopName, shopScore, newReviewCount, newGoodReviewCount, newBadReviewCount, badReviewReplyPercent` |
+| `GET /gateway/merchant/review/overview` | 总评分/评价数 | `star, totalReviewCount, starInfo` |
+| `GET /gateway/merchant/review/recentStats` | 近 7 天新增 | `newReviewCount, newGoodReviewCount, newBadReviewCount, badReviewReplyPercent` |
+| `GET /gateway/merchant/review/list` | 评价列表（待回复/已回复） | `totalSize, reviewDetails[]` |
+| `GET /gateway/merchant/review/aireply/status` | AI 回复状态 | `data` |
+| `GET /comment/shoprank/shopranklist` | 店铺评分排名（含各星级条数） | `records[].shopId/shopName/score5/score4/score3/score2` |
+
+### 9.2 团单（微应用 `/sc-react-apps/display-web/DealList`）
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /gateway/v1/scp/dzbiz/api/merchant/united/product/list` | 商品列表（`productInfoVOList`，含价格/销量/门店） |
+| `GET /gateway/v1/scp/dzbiz/api/merchant/united/dealgroup/queryDealCount` | 各状态数量（在线/审核/驳回/草稿/下线） |
+| `GET /merchant/top/manage/btn/info` | 顶部按钮/新建能力 |
+| `GET /gateway/v1/scp/dzbiz/api/merchant/united/product/checkSceneGrey` | 灰度开关 |
+
+### 9.3 门店
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /gateway/merchant/general/shoplist` | 门店列表（`shopInfoList[]`） |
+| `GET /poi/merchant/dpecompc/shop/report/info` | 单店基础信息（`shopId/shopName/branchName/city/district`） |
+| `GET /gateway/merchant/general/shopinfo` | 门店选择器（当前店/城市/权限） |
+
+### 9.4 还没抓到的
+
+- **交易分析 / 消费数据**：左侧「交易管理」点击后子菜单没有展开（疑似 hover 弹出层），需要再试；
+- **预约管理**：当前账号的菜单里没有这一项（见 8.1 的账号问题）；
+- 团单的「门店价格矩阵」：`product/list` 返回的是商品维度，是否带 5 店价格需进一步看分页/详情接口。
+
+
 
 > 登录态：用户用 `pnpm probe:merchant` 登录过一次，profile 里的会话仍然有效，后续用 `pnpm discover:merchant` 复用了这份登录态（没有再次要求登录）。
 > 原始数据：`docs/probe/discover-*.json`（93 条响应）、`docs/probe/deep-*.json`（33 个页面入口、1000+ 条响应）。这两个目录不入库。
+
+## 8. 首轮真实探测记录（2026-12-01）
 
 ### 8.1 账号与门店（重要：和前端假设不一致）
 
@@ -128,7 +169,9 @@
 3. 按真实结构补 `server/src/collectors/`，先做 `stores`（门店列表）→ `reviews`（评价）→ `overview/trend`（交易）→ `products/prices`（团单）；
 4. 「预约排期」若确实没有来源，前端按「该模块未接入」展示，不再造假数据。
 
-## 7. 写一个采集器的骨架（M0 后照这个补）```ts
+## 7. 写一个采集器的骨架（M0 后照这个补）
+
+```ts
 export const storesCollector: Collector = {
   module: 'stores',
   pagePath: '/app/merchant-platform/store',

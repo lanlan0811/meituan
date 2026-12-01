@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "probe": "tsx src/merchant/probe.ts",
     "analyze:probe": "tsx src/merchant/analyze.ts",
-    "discover": "tsx src/merchant/discover.ts"
+    "discover": "tsx src/merchant/discover.ts",
+    "capture": "node capture-live.mjs 15"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",
