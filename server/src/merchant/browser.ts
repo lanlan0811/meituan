@@ -62,10 +62,36 @@ export class MerchantBrowser {
         args: ['--disable-blink-features=AutomationControlled'],
         ...(storageState ? { storageState } : {}),
       })
+      // profile 里的会话 Cookie 可能随浏览器关闭丢失；每次启动都补一次 storageState 里的 Cookie
+      await this.restoreCookies(this.context)
     } catch (error) {
       throw launchError(error, '经营宝浏览器启动失败')
     }
     return this.context
+  }
+
+  /** 把上次登录备份的 Cookie 合并回 profile（同名同域会被覆盖为备份值） */
+  private async restoreCookies(context: BrowserContext): Promise<void> {
+    const file = this.options.storageStatePath
+    if (!file || !fs.existsSync(file)) return
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        cookies?: Array<{
+          name: string
+          value: string
+          domain: string
+          path: string
+          expires?: number
+          httpOnly?: boolean
+          secure?: boolean
+          sameSite?: 'Strict' | 'Lax' | 'None'
+        }>
+      }
+      if (!saved.cookies?.length) return
+      await context.addCookies(saved.cookies)
+    } catch {
+      // 备份文件损坏不影响启动
+    }
   }
 
   async page(): Promise<Page> {

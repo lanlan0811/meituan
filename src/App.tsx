@@ -138,8 +138,10 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const lastSyncLabel = lastSync
     ? new Date(lastSync).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
     : '—'
-  // 登录失效有专门的横幅，这里只展示采集/接口层面的告警
-  const syncWarnings = (meta?.warnings ?? []).filter((item) => !item.includes('登录已失效'))
+  // 登录失效有专门的横幅；「采集器未实现」属于开发期信息，不往告警条上堆
+  const syncWarnings = (meta?.warnings ?? []).filter(
+    (item) => !item.includes('登录已失效') && !item.includes('采集器未实现'),
+  )
 
   const runSync = useCallback(async () => {
     if (syncing || expired) return

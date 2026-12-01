@@ -138,7 +138,7 @@ export class SyncService {
       throw new ApiError('NEEDS_REAUTH', '经营宝未登录或会话失效，无法采集')
     }
 
-    const page = await this.deps.provider.page?.()
+    const page = (await this.deps.provider.ensureReady?.()) ?? (await this.deps.provider.page?.())
     if (!page) {
       return modules.map((module) => ({
         module,

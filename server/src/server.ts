@@ -34,15 +34,16 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     seedMockSnapshots(snapshots)
   }
 
-  // 联调模式：attach 到已登录的调试浏览器时，直接把会话标记为 active
-  if (config.dataSource === 'merchant-web' && config.merchantAutoAdopt) {
+  // 真实通道：如果本机还留着有效登录态（profile/storageState 的 edper），启动即为已登录
+  // 测试环境不碰真实浏览器，避免拖慢/污染单测
+  if (config.dataSource === 'merchant-web' && process.env.NODE_ENV !== 'test') {
     try {
-      const page = await provider.page?.()
-      if (page) {
-        session.login({ name: '经营宝（CDP 联调）', storeCount: 0 })
+      const page = await provider.ensureReady?.()
+      if (page && /e\.dianping\.com\/app\/merchant-platform/.test(page.url())) {
+        session.login({ name: '美团经营宝', storeCount: 0 })
       }
     } catch {
-      // attach 失败就保持未登录，前端会显示登录页
+      // 没登录/浏览器起不来就保持未登录，前端会显示登录页
     }
   }
 

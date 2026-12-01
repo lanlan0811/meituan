@@ -21,9 +21,17 @@ export class MerchantApi {
 
   async call<T>(path: string, options: ApiCallOptions = {}): Promise<T> {
     const method = options.method ?? 'GET'
+    // 相对路径在 about:blank / 非经营宝页面里会 fetch 失败，统一补成绝对 URL
+    let origin = 'https://e.dianping.com'
+    try {
+      origin = new URL(this.page.url()).origin
+    } catch {
+      // 页面还没导航，用默认域名
+    }
+    const absolute = /^https?:\/\//.test(path) ? path : `${origin}${path}`
     const result = await this.page.evaluate(
-      async ({ path, method, body }) => {
-        const response = await fetch(path, {
+      async ({ url, method, body }) => {
+        const response = await fetch(url, {
           method,
           credentials: 'include',
           headers: body === undefined ? undefined : { 'content-type': 'application/json' },
@@ -32,7 +40,7 @@ export class MerchantApi {
         const text = await response.text()
         return { status: response.status, text }
       },
-      { path, method, body: options.body },
+      { url: absolute, method, body: options.body },
     )
 
     const raw = this.toRaw(path, method, result.status, result.text)

@@ -47,6 +47,8 @@ interface QrState {
   page: Page
   /** 微信登录弹窗（open.weixin.qq.com） */
   popup?: Page
+  /** 这个页面是不是为了登录临时开的（确认后可以关掉） */
+  temporary?: boolean
 }
 
 interface ChallengeState {
@@ -85,19 +87,33 @@ export class MerchantAuthProvider implements AuthProvider {
     return this.browser.page()
   }
 
+  /** 采集/保活前调用：保证当前页面在经营宝域名下（否则相对路径 fetch 会失败） */
+  async ensureReady(): Promise<Page> {
+    const page = await this.browser.page()
+    if (!/e\.dianping\.com/.test(page.url())) {
+      await page
+        .goto(this.selectors.homeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+        .catch(() => {})
+    }
+    return page
+  }
+
   async startQr(): Promise<QrChallenge> {
     const context = await this.browser.ensure()
-    // 已经登录就不用再扫码：登记一个短状态，poll 时直接返回 confirmed
+    // 已经登录就不用再扫码：先确认 Cookie，再把页面带回后台，然后登记一个「直接确认」的状态
     const currentPage = await this.browser.page()
-    if (await this.isLoggedIn(currentPage)) {
-      const id = randomUUID()
-      const createdAt = Date.now()
-      this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: currentPage })
-      return {
-        challengeId: id,
-        image: '',
-        expiresAt: new Date(createdAt + 60_000).toISOString(),
-        hint: '已经是登录状态',
+    if (await this.hasLoginCookie()) {
+      await currentPage.goto(this.selectors.homeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {})
+      if (await this.isLoggedIn(currentPage)) {
+        const id = randomUUID()
+        const createdAt = Date.now()
+        this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: currentPage, temporary: false })
+        return {
+          challengeId: id,
+          image: '',
+          expiresAt: new Date(createdAt + 60_000).toISOString(),
+          hint: '已经是登录状态',
+        }
       }
     }
 
@@ -110,7 +126,7 @@ export class MerchantAuthProvider implements AuthProvider {
       const current = await this.browser.page()
       const createdAt = Date.now()
       const id = randomUUID()
-      this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: current })
+      this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + 60_000, page: current, temporary: false })
       return {
         challengeId: id,
         image: '',
@@ -147,7 +163,7 @@ export class MerchantAuthProvider implements AuthProvider {
     const buffer = await qr.screenshot({ type: 'png' })
     const createdAt = Date.now()
     const id = randomUUID()
-    this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + QR_TTL_MS, page, popup })
+    this.qrStates.set(id, { id, createdAt, expiresAt: createdAt + QR_TTL_MS, page, popup, temporary: true })
 
     return {
       challengeId: id,
@@ -166,6 +182,8 @@ export class MerchantAuthProvider implements AuthProvider {
       await this.persistStorageState()
       const account = await this.readAccount(state.page)
       await this.cleanup(state)
+      // 临时登录页关掉后，确保还留着一个在经营宝后台的页面给采集器用
+      await this.ensureReady().catch(() => {})
       return { status: 'confirmed', account, message: '登录成功' }
     }
 
@@ -319,6 +337,17 @@ export class MerchantAuthProvider implements AuthProvider {
     return parts.join('\n')
   }
 
+  private async hasLoginCookie(): Promise<boolean> {
+    try {
+      const context = await this.browser.ensure()
+      const cookies = await context.cookies('https://e.dianping.com')
+      const names = new Set(cookies.map((cookie) => cookie.name))
+      return (this.selectors.loginCookieNames ?? ['dper', 'dper2', 'edper']).some((name) => names.has(name))
+    } catch {
+      return false
+    }
+  }
+
   private async isLoggedIn(page: Page): Promise<boolean> {
     try {
       const context = await this.browser.ensure()
@@ -397,7 +426,7 @@ export class MerchantAuthProvider implements AuthProvider {
 
   private async cleanup(state: QrState): Promise<void> {
     await this.safeClose(state.popup)
-    await this.safeClose(state.page)
+    if (state.temporary) await this.safeClose(state.page)
   }
 
   private async safeClose(page?: Page): Promise<void> {
