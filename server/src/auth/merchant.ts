@@ -373,12 +373,30 @@ export class MerchantAuthProvider implements AuthProvider {
   }
 
   async logout(): Promise<void> {
-    const context = await this.browser.ensure()
-    await context.clearCookies()
+    const accountsDir = path.join(this.opts.dataDir, 'accounts')
+    const storageFile = path.join(accountsDir, 'default.json')
+    const marker = path.join(accountsDir, 'logged-out')
+    fs.mkdirSync(accountsDir, { recursive: true })
+    // 先落标记：即使后面清 Cookie 失败，启动时也不会再用备份把用户“顶”回登录态
+    fs.writeFileSync(marker, new Date().toISOString())
+
+    try {
+      const context = await this.browser.ensure()
+      await context.clearCookies()
+    } catch {
+      // 浏览器起不来也要允许退出（备份文件仍会删掉）
+    }
+
+    try {
+      fs.rmSync(storageFile, { force: true })
+    } catch {
+      // 文件被占用时，上面的 logged-out 标记仍然生效
+    }
+
     for (const state of this.qrStates.values()) await this.cleanup(state)
     this.qrStates.clear()
     this.challenges.clear()
-    await this.browser.close()
+    await this.browser.close().catch(() => {})
   }
 
   /* ---------------- 内部 ---------------- */
@@ -523,6 +541,8 @@ export class MerchantAuthProvider implements AuthProvider {
       const dir = path.join(this.opts.dataDir, 'accounts')
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(path.join(dir, 'default.json'), JSON.stringify(state), { mode: 0o600 })
+      // 登录成功：撤销「已退出」标记，恢复重启免登录
+      fs.rmSync(path.join(dir, 'logged-out'), { force: true })
     } catch {
       // 备份失败不影响登录主流程
     }

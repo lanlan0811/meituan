@@ -40,7 +40,7 @@ export const api = {
     }),
   submitChallenge: (id: string, code: string) =>
     request<ChallengeSubmitResult>(`/api/auth/challenge/${id}`, { method: 'POST', body: { code }, timeoutMs: 60_000 }),
-  logout: () => request<void>('/api/auth/logout', { method: 'POST', body: {} }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST', body: {}, timeoutMs: 60_000 }),
 
   overview: (range: RangeKey) => request<OverviewResponse>(`/api/overview?range=${range}`),
   stores: () => request<StoresResponse>('/api/stores'),

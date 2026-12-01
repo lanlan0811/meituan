@@ -73,7 +73,7 @@ export class MerchantBrowser {
   /** 把上次登录备份的 Cookie 合并回 profile（同名同域会被覆盖为备份值） */
   private async restoreCookies(context: BrowserContext): Promise<void> {
     const file = this.options.storageStatePath
-    if (!file || !fs.existsSync(file)) return
+    if (!file || !shouldRestoreCookies(file)) return
     try {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as {
         cookies?: Array<{
@@ -119,6 +119,17 @@ export class MerchantBrowser {
 }
 
 const DEFAULT_CDP_URL = 'http://127.0.0.1:9222'
+
+/**
+ * 是否允许用备份 Cookie 恢复登录态。
+ * 用户手动退出后会写 accounts/logged-out 标记，此时必须保持未登录，否则退出等于没退。
+ */
+export function shouldRestoreCookies(storageStatePath: string, exists = fs.existsSync): boolean {
+  if (!storageStatePath) return false
+  if (!exists(storageStatePath)) return false
+  const marker = path.join(path.dirname(storageStatePath), 'logged-out')
+  return !exists(marker)
+}
 
 /** 没有显式配 MERCHANT_CDP_URL 时，自动复用本机 9222 调试端口（比如用户在用的登录窗口） */
 async function detectDebugPort(): Promise<string | undefined> {

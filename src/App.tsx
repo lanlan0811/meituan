@@ -126,6 +126,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const reviews = useReviews('pending')
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
 
   const counts: Record<string, number> = {
     stores: stores.data?.items.length ?? 0,
@@ -235,10 +236,18 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
                 type="button"
                 className="ts-btn ts-btn--sm ts-btn--ghost"
                 onClick={() => {
-                  void api.logout().then(() => window.location.reload())
+                  if (loggingOut) return
+                  setLoggingOut(true)
+                  void api
+                    .logout()
+                    .catch((error) => {
+                      showToast(error instanceof Error ? error.message : '退出登录失败，正在重试')
+                    })
+                    .finally(() => window.location.reload())
                 }}
+                disabled={loggingOut}
               >
-                退出登录
+                {loggingOut ? '退出中…' : '退出登录'}
               </button>
             </div>
           </div>

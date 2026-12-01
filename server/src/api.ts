@@ -164,7 +164,11 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
   )
 
   app.post('/api/auth/logout', async (_request, reply) => {
-    await provider.logout()
+    try {
+      await provider.logout()
+    } catch {
+      // 浏览器清理失败也要让用户退出：会话与备份由 provider 内部尽量清，这里兜底只清会话
+    }
     session.logout()
     return reply.code(204).send()
   })
