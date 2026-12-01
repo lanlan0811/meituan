@@ -144,11 +144,16 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
     (item) =>
       !item.includes('登录已失效') &&
       !item.includes('采集器未实现') &&
-      !item.includes('尚未接入，已跳过'),
+      !item.includes('尚未接入'),
   )
 
   const runSync = useCallback(async () => {
-    if (syncing || expired) return
+    if (syncing) return
+    if (expired) {
+      // 失效时按钮不该装死：明确告诉用户下一步做什么
+      showToast('经营宝登录已失效，请先点左下角「重新登录」')
+      return
+    }
     setSyncing(true)
     try {
       const started = await api.sync()
@@ -238,7 +243,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
                 type="button"
                 className="ts-btn ts-btn--sm ts-btn--secondary"
                 onClick={() => void runSync()}
-                disabled={syncing || expired}
+                disabled={syncing}
               >
                 {syncing ? '同步中…' : '立即同步'}
               </button>
