@@ -68,8 +68,8 @@ curl -s http://127.0.0.1:8787/api/auth/qr/<challengeId>
 
 | `DATA_SOURCE` | 行为 |
 | --- | --- |
-| `mock`（默认） | 启动时用 `shared/seed.ts` 灌快照；登录走演示 provider（可「模拟扫码成功」）；同步只重建快照 |
-| `merchant-web` | 登录走真实 Chromium + 经营宝；同步调用 `server/src/collectors/*`。M0 之前采集器未实现，同步会明确报错 |
+| `mock`（默认） | 启动时用 `shared/seed.ts` 灌快照；登录走演示 provider（可「模拟扫码成功」）；同步只重建快照。数据目录默认 `dental-ops\mock`，与真实通道隔离 |
+| `merchant-web` | 登录走真实 Chromium + 经营宝；同步调用 `server/src/collectors/*`。数据目录默认 `dental-ops`，采集器未实现的模块返回空态而不是假数据 |
 
 ## 会话与持久化
 
@@ -84,7 +84,7 @@ curl -s http://127.0.0.1:8787/api/auth/qr/<challengeId>
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | 监听地址 |
-| `DATA_DIR` | `%LOCALAPPDATA%\dental-ops` | SQLite、浏览器 profile、storageState |
+| `DATA_DIR` | 真实通道：`%LOCALAPPDATA%\dental-ops`；mock：`%LOCALAPPDATA%\dental-ops\mock` | SQLite、浏览器 profile、storageState。两种数据源默认各用一个目录，mock 的定时同步不会覆盖真实快照 |
 | `DATA_SOURCE` | `mock` | 见上表 |
 | `KEEPALIVE_MIN` | `5` | 保活间隔 |
 | `SYNC_INTERVAL_MIN` | `15` | 定时同步间隔 |
