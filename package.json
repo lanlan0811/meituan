@@ -23,7 +23,8 @@
     "verify:design": "node scripts/compare-prototypes.mjs",
     "verify": "pnpm verify:server && pnpm verify:ui && pnpm verify:desktop",
     "probe:merchant": "pnpm --filter @dental-ops/server probe",
-    "analyze:probe": "pnpm --filter @dental-ops/server analyze:probe"
+    "analyze:probe": "pnpm --filter @dental-ops/server analyze:probe",
+    "discover:merchant": "pnpm --filter @dental-ops/server discover"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.7",

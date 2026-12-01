@@ -89,9 +89,46 @@
 - 同步编排：`server/src/sync.ts`
 - 待补采集器：`server/src/collectors/<module>.ts`
 
-## 7. 写一个采集器的骨架（M0 后照这个补）
+## 8. 首轮真实探测记录（2026-12-01）
 
-```ts
+> 登录态：用户用 `pnpm probe:merchant` 登录过一次，profile 里的会话仍然有效，后续用 `pnpm discover:merchant` 复用了这份登录态（没有再次要求登录）。
+> 原始数据：`docs/probe/discover-*.json`（93 条响应）、`docs/probe/deep-*.json`（33 个页面入口、1000+ 条响应）。这两个目录不入库。
+
+### 8.1 账号与门店（重要：和前端假设不一致）
+
+- 商户账号：`dgshzy2025`（accountId `236548056`），`superAccount=true`、`showOrgTab=true`，是**连锁总部**账号，不是单店。
+- 可见门店（`shopinfo` 返回，可能还有更多）：`东莞穗和医疗 · 东城店`（shopId `1286922295`）、`穗和医疗 · 健康管理中心 · 世博店`（shopId `1399370781`）。
+- **前端目前写死「5 家门店」**，真实门店数需要改成动态读取（`/api/stores` 返回多少就渲染多少）。
+
+### 8.2 菜单里实际存在的模块
+
+从 `merchant/portal/menus` 拿到（节选，共 33 个入口）：
+
+- 首页 / 经营评分
+- 交易管理：团单管理（`sc-react-apps/display-web/DealList`）、货架管理、标品列表、我的标品
+- 数据：交易分析、客流分析、消费数据、客资数据、推广数据、数据报表、核销及退款分析、店铺页热区、直播数据
+- 评价：评价分析、门店评价、项目评价、门店排名、评价诚信
+- 门店：门店信息、我的门店、批量门店管理、店铺入口图、店铺头图、门店资质、授权门店
+- 订单：预付订单、订单纠纷、订单开票
+
+**没有找到「预约 / 排期」模块** —— 预约排期页可能没有真实数据来源（需要确认是否在别的后台，或这个行业不提供）。
+
+### 8.3 卡点：微应用页面没抓到业务接口
+
+直接打开 `sc-react-apps/display-web/DealList` 会被 302 到
+`/app/merchant-platform/<pageId>?iUrl=<base64>`，即经营宝的壳页；壳页只发出了 portal / 菜单 / 埋点类请求
+（`portal/menus`、`shopinfo`、`cityshop`、`catfront` 等），**没有出现团单、评价、交易的真实数据接口**。
+说明业务数据在壳页里的微应用（iframe / 动态路由）里加载，需要下一步在壳页内真正点开菜单后再抓，
+或者从壳页 DOM 里取到 iframe 的 `src` 再单独抓。
+
+### 8.4 下一步（M0 第二轮）
+
+1. 在 `--headful` 下打开经营宝，点左侧菜单进入「交易分析 / 评价分析 / 团单管理」，等页面真正渲染出表格/图表；
+2. 记录微应用 iframe 的 URL 和其数据接口（预计在 `mapi.dianping.com` / `e.dianping.com/gateway/...` 之类）；
+3. 按真实结构补 `server/src/collectors/`，先做 `stores`（门店列表）→ `reviews`（评价）→ `overview/trend`（交易）→ `products/prices`（团单）；
+4. 「预约排期」若确实没有来源，前端按「该模块未接入」展示，不再造假数据。
+
+## 7. 写一个采集器的骨架（M0 后照这个补）```ts
 export const storesCollector: Collector = {
   module: 'stores',
   pagePath: '/app/merchant-platform/store',
