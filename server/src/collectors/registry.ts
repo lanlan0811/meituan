@@ -1,6 +1,7 @@
 import { ApiError } from '../api-error'
 import type { SyncModule } from '../sync'
 import type { Collector } from './types'
+import { reviewsCollector } from './reviews'
 
 export interface CollectorMeta {
   module: SyncModule
@@ -58,15 +59,26 @@ const DEFINITIONS: CollectorMeta[] = [
   },
 ]
 
+/** 已实现的采集器（其余仍是占位，同步时明确报「未实现」） */
+const IMPLEMENTED: Partial<Record<SyncModule, Collector>> = {
+  reviews: reviewsCollector,
+}
+
 export function listCollectors(): CollectorMeta[] {
-  return DEFINITIONS.map((item) => ({ ...item }))
+  return DEFINITIONS.map((item) => ({
+    ...item,
+    implemented: Boolean(IMPLEMENTED[item.module]),
+  }))
 }
 
 export function getCollector(module: SyncModule): Collector | undefined {
+  const implemented = IMPLEMENTED[module]
+  if (implemented) return implemented
   const meta = DEFINITIONS.find((item) => item.module === module)
   if (!meta) return undefined
   return {
     ...meta,
+    implemented: false,
     async collect() {
       throw new ApiError(
         'NOT_SUPPORTED',

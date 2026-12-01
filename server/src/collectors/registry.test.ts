@@ -10,12 +10,15 @@ describe('采集器注册表', () => {
     }
   })
 
-  it('M0 之前全部标记未实现（同步时明确失败，不静默造假数据）', () => {
-    expect(listCollectors().every((item) => item.implemented === false)).toBe(true)
+  it('已实现的模块（reviews）标记为 implemented，其余仍然是占位', () => {
+    const byModule = new Map(listCollectors().map((item) => [item.module, item.implemented]))
+    expect(byModule.get('reviews')).toBe(true)
+    const others = [...byModule.entries()].filter(([module]) => module !== 'reviews')
+    expect(others.every(([, implemented]) => implemented === false)).toBe(true)
   })
 
   it('未实现的采集器 collect() 抛出 NOT_SUPPORTED，并指向 probe 用法', async () => {
-    const collector = getCollector('reviews')
+    const collector = getCollector('products')
     expect(collector).toBeDefined()
     await expect(collector!.collect({} as never)).rejects.toMatchObject({
       code: 'NOT_SUPPORTED',

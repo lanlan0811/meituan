@@ -34,6 +34,18 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     seedMockSnapshots(snapshots)
   }
 
+  // 联调模式：attach 到已登录的调试浏览器时，直接把会话标记为 active
+  if (config.dataSource === 'merchant-web' && config.merchantAutoAdopt) {
+    try {
+      const page = await provider.page?.()
+      if (page) {
+        session.login({ name: '经营宝（CDP 联调）', storeCount: 0 })
+      }
+    } catch {
+      // attach 失败就保持未登录，前端会显示登录页
+    }
+  }
+
   const app = Fastify({ logger: false, bodyLimit: 1_000_000 })
   await app.register(cors, { origin: config.allowedOrigins })
 

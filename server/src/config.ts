@@ -23,6 +23,10 @@ export interface ServerConfig {
   /** 会话保活间隔（分钟） */
   keepAliveMin: number
   merchantHeadful: boolean
+  /** 已开调试端口的 Edge，直接连上去复用登录态 */
+  merchantCdpUrl?: string
+  /** 启动时把已登录的浏览器会话直接接管（联调/演示用） */
+  merchantAutoAdopt?: boolean
   merchantChannel: string
   loginUrl: string
   allowedOrigins: string[]
@@ -38,6 +42,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     syncIntervalMin: Number(process.env.SYNC_INTERVAL_MIN ?? 15),
     keepAliveMin: Number(process.env.KEEPALIVE_MIN ?? 5),
     merchantHeadful: process.env.MERCHANT_HEADFUL === '1',
+    merchantCdpUrl: process.env.MERCHANT_CDP_URL || undefined,
+    merchantAutoAdopt: process.env.MERCHANT_AUTO_ADOPT === '1',
     merchantChannel: process.env.MERCHANT_BROWSER_CHANNEL ?? 'msedge',
     loginUrl: process.env.MERCHANT_LOGIN_URL ?? 'https://e.dianping.com/app/merchant-platform',
     allowedOrigins: [

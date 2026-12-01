@@ -175,7 +175,7 @@ export class SyncService {
         }
 
         for (const raw of output.raw) {
-          const previousHash = this.deps.db.latestSchemaHash(module)
+          const previousHash = this.deps.db.latestSchemaHashForUrl(module, raw.url)
           this.deps.db.insertRawPayload({
             id: randomUUID(),
             syncRunId: runId,

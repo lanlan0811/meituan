@@ -192,6 +192,16 @@ export class Db {
     return row?.schema_hash ?? null
   }
 
+  /** 按「模块 + 接口 URL」取最近一次结构指纹（同一模块会调多个接口，不能混着比） */
+  latestSchemaHashForUrl(module: string, url: string): string | null {
+    const row = this.sqlite
+      .prepare(
+        'SELECT schema_hash FROM raw_payload WHERE module = ? AND url = ? ORDER BY collected_at DESC LIMIT 1',
+      )
+      .get(module, url) as { schema_hash: string } | undefined
+    return row?.schema_hash ?? null
+  }
+
   close(): void {
     this.sqlite.close()
   }

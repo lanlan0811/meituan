@@ -12,6 +12,7 @@ export function createAuthProvider(config: ServerConfig): AuthProvider {
       headless: !config.merchantHeadful,
       channel: config.merchantChannel,
       storageStatePath: path.join(config.dataDir, 'merchant', 'accounts', 'default.json'),
+      cdpUrl: config.merchantCdpUrl,
     })
     return new MerchantAuthProvider(browser, { loginUrl: config.loginUrl, dataDir: config.dataDir })
   }
