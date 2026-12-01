@@ -10,16 +10,19 @@ describe('采集器注册表', () => {
     }
   })
 
-  it('已实现的模块（stores/reviews）标记为 implemented，其余仍然是占位', () => {
+  it('已实现的模块标记为 implemented，其余仍然是占位', () => {
     const byModule = new Map(listCollectors().map((item) => [item.module, item.implemented]))
     expect(byModule.get('stores')).toBe(true)
     expect(byModule.get('reviews')).toBe(true)
-    const others = [...byModule.entries()].filter(([module]) => module !== 'reviews' && module !== 'stores')
+    expect(byModule.get('products')).toBe(true)
+    const others = [...byModule.entries()].filter(
+      ([module]) => !['reviews', 'stores', 'products'].includes(module),
+    )
     expect(others.every(([, implemented]) => implemented === false)).toBe(true)
   })
 
   it('未实现的采集器 collect() 抛出 NOT_SUPPORTED，并指向 probe 用法', async () => {
-    const collector = getCollector('products')
+    const collector = getCollector('prices')
     expect(collector).toBeDefined()
     await expect(collector!.collect({} as never)).rejects.toMatchObject({
       code: 'NOT_SUPPORTED',

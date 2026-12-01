@@ -3,6 +3,7 @@ import type { SyncModule } from '../sync'
 import type { Collector } from './types'
 import { reviewsCollector } from './reviews'
 import { storesCollector } from './stores'
+import { productsCollector } from './products'
 
 export interface CollectorMeta {
   module: SyncModule
@@ -64,6 +65,7 @@ const DEFINITIONS: CollectorMeta[] = [
 const IMPLEMENTED: Partial<Record<SyncModule, Collector>> = {
   stores: storesCollector,
   reviews: reviewsCollector,
+  products: productsCollector,
 }
 
 export function listCollectors(): CollectorMeta[] {

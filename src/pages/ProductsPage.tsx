@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { DataStamp, PageError, PageSkeleton } from '../components/AsyncState'
 import { Tabs } from '../components/Tabs'
-import { usePrices, useProducts } from '../data/hooks'
+import { usePrices, useProducts, useStores } from '../data/hooks'
 import { formatPrice } from '../data/mock'
 import { useToast } from '../store/ToastStore'
 
@@ -18,6 +18,7 @@ export function ProductsPage() {
   const [tab, setTab] = useState<TabKey>('list')
   const productsQuery = useProducts()
   const pricesQuery = usePrices()
+  const storesQuery = useStores()
 
   if (productsQuery.isLoading || pricesQuery.isLoading) return <PageSkeleton rows={6} />
   if (productsQuery.isError || pricesQuery.isError || !productsQuery.data || !pricesQuery.data) {
@@ -40,7 +41,8 @@ export function ProductsPage() {
   const lowStock = products
     .filter((item) => item.status === 'low')
     .sort((a, b) => (a.stock ?? Number.MAX_SAFE_INTEGER) - (b.stock ?? Number.MAX_SAFE_INTEGER))
-  const coverageTotal = products.reduce((sum, item) => sum + item.coverage, 0)
+  
+  const storeCount = storesQuery.data?.items.length ?? 0
   const diffs = prices.diffs
   const gap = prices.maxGap
   const readOnly = (what: string) => showToast(`只读模式：${what}不会提交到美团`)
@@ -51,7 +53,7 @@ export function ProductsPage() {
         <div>
           <h1 className="ms-title">团购商品</h1>
           <p className="ms-sub">
-            {products.length} 个套餐 · 覆盖 {coverageTotal} 处门店 · {lowStock.length} 个库存预警
+            {products.length} 个套餐 · 覆盖 {storeCount} 家门店 · {lowStock.length} 个库存预警
           </p>
         </div>
         <div className="ms-top__actions">
@@ -94,7 +96,7 @@ export function ProductsPage() {
             <span className="ms-stat__label">库存预警</span>
           </div>
           <div className="ms-stat">
-            <span className="ms-stat__value">{coverageTotal}</span>
+            <span className="ms-stat__value">{storeCount}</span>
             <span className="ms-stat__label">门店覆盖</span>
           </div>
         </section>
@@ -118,7 +120,7 @@ export function ProductsPage() {
                     <div>
                       <h2 className="ms-card__title">在售套餐</h2>
                       <p className="ms-card__meta">
-                        近 30 天 · 按售出排序
+                        共 {onSale} 个在售套餐
                         <DataStamp updatedAt={productsQuery.data.updatedAt} />
                       </p>
                     </div>
@@ -133,7 +135,7 @@ export function ProductsPage() {
                         <tr>
                           <th scope="col">套餐</th>
                           <th scope="col" className="r">售价</th>
-                          <th scope="col" className="r">近 30 天售出</th>
+                          <th scope="col" className="r">累计售出</th>
                           <th scope="col" className="r">库存</th>
                           <th scope="col">门店覆盖</th>
                           <th scope="col">状态</th>
@@ -161,10 +163,10 @@ export function ProductsPage() {
                               <td className="r ms-num">{product.stock === null ? '不限' : product.stock}</td>
                               <td>
                                 <span className="ms-cover">
-                                  {Array.from({ length: 5 }, (_, index) => (
+                                  {Array.from({ length: Math.max(storeCount, 1) }, (_, index) => (
                                     <i key={index} className={index < product.coverage ? undefined : 'is-off'} />
                                   ))}
-                                  <span className="ms-cover__num">{product.coverage}/5</span>
+                                  <span className="ms-cover__num">{product.coverage}/{storeCount || product.coverage}</span>
                                 </span>
                               </td>
                               <td>
@@ -220,7 +222,7 @@ export function ProductsPage() {
                     <div className="ms-card__head">
                       <div>
                         <h2 className="ms-card__title">上架建议</h2>
-                        <p className="ms-card__meta">按门店近 30 天核销</p>
+                        <p className="ms-card__meta">按门店核销价</p>
                       </div>
                     </div>
                     <div className="ms-card__body">
