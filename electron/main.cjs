@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net, screen, shell, ipcMain } = require('electron')
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, protocol, net, screen, shell, ipcMain } = require('electron')
+const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -12,6 +13,9 @@ const APP_ORIGIN = 'app://local'
 /** 理想窗口尺寸（1440×900 是设计稿基准），最小尺寸是不能压过它太多的可用下限 */
 const PREFERRED_SIZE = { width: 1440, height: 900 }
 const MIN_SIZE = { width: 1180, height: 720 }
+
+/** 图标目录：由 `pnpm icons` 从 SVG 生成（scripts/build-icons.mjs） */
+const ICON_DIR = path.join(__dirname, '..', 'build')
 
 /**
  * 按主屏工作区裁剪窗口尺寸：
@@ -95,6 +99,7 @@ function registerAppProtocol() {
 function createWindow() {
   mainWindow = new BrowserWindow({
     ...fitToWorkArea(),
+    icon: path.join(ICON_DIR, 'icon.ico'),
     backgroundColor: '#fafafa',
     title: '管理系统',
     show: false,
@@ -131,25 +136,61 @@ function createWindow() {
   })
 }
 
-/** 托盘图标：16×16 的黑白标记，用位图生成，免打包额外资源 */
-function createTray() {
-  const size = 16
-  const buffer = Buffer.alloc(size * size * 4)
-  for (let y = 2; y < 14; y += 1) {
-    for (let x = 3; x < 13; x += 1) {
-      const i = (y * size + x) * 4
-      const bar = (x === 3 || x === 7 || x === 12) && y > 4
-      if (!bar) continue
-      buffer[i] = 24 // B
-      buffer[i + 1] = 24 // G
-      buffer[i + 2] = 24 // R
-      buffer[i + 3] = 255 // A
-    }
+/**
+ * 任务栏是深色还是浅色。
+ *
+ * 不能用 nativeTheme.shouldUseDarkColors —— 它对应的是 AppsUseLightTheme（应用主题），
+ * 而任务栏/开始菜单的颜色由 SystemUsesLightTheme 单独控制，两者可以不一样。
+ * 本机实测就是「应用浅色 + 任务栏深色」：只看应用主题会选到深色图标，在深色任务栏上几乎看不见。
+ */
+function taskbarIsDark() {
+  if (process.platform !== 'win32') return nativeTheme.shouldUseDarkColors
+  try {
+    const out = execFileSync(
+      'reg',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'SystemUsesLightTheme'],
+      { encoding: 'utf8', windowsHide: true },
+    )
+    const match = out.match(/SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-f]+)/i)
+    if (match) return Number.parseInt(match[1], 16) === 0
+  } catch {
+    // 读不到注册表就按应用主题猜
   }
-  const icon = nativeImage.createFromBitmap(buffer, { width: size, height: size })
+  return nativeTheme.shouldUseDarkColors
+}
 
-  tray = new Tray(icon)
-  tray.setToolTip('管理系统 · 美团口腔 5 店')
+/** 托盘图标：透明底的字母 M，深浅两套由 `pnpm icons` 从同一份 SVG 生成
+ *  （scripts/build-icons.mjs，16px 与 @2x 各一张，避免高 DPI 下被拉伸发虚）。 */
+let trayIsDark = false
+
+function trayImage() {
+  trayIsDark = taskbarIsDark()
+  const file = trayIsDark ? 'tray-for-dark.png' : 'tray-for-light.png'
+  const image = nativeImage.createFromPath(path.join(ICON_DIR, file))
+  if (image.isEmpty()) {
+    console.warn(`[dental-ops] 托盘图标缺失：${file}。先跑 pnpm icons 生成 build/ 下的图标`)
+  }
+  return image
+}
+
+/** 主题切换时换图标：nativeTheme 只覆盖应用主题，任务栏主题改了不一定触发，所以再轮询兜底 */
+function watchTrayTheme() {
+  const refresh = () => {
+    if (!tray || tray.isDestroyed()) return
+    const want = taskbarIsDark()
+    if (want === trayIsDark) return
+    trayIsDark = want
+    tray.setImage(trayImage())
+  }
+  nativeTheme.on('updated', refresh)
+  const timer = setInterval(refresh, 30_000)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
+
+function createTray() {
+  tray = new Tray(trayImage())
+  tray.setToolTip('管理系统')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
@@ -175,6 +216,9 @@ function createTray() {
     mainWindow.show()
     mainWindow.focus()
   })
+
+  // 系统切换深/浅主题时换图标，否则图标会和任务栏同色而"消失"
+  watchTrayTheme()
 }
 
 // Windows 10+ 单实例运行

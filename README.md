@@ -120,6 +120,10 @@ MERCHANT_CDP_URL=http://127.0.0.1:9222 MERCHANT_AUTO_ADOPT=1 pnpm api:real
 6. **本地 API 三道闸门**：Host 只认回环（防 DNS rebinding）、Origin 只认本项目前端（防跨站读取）、
    其余客户端必须带 `x-api-token`（令牌落数据目录 `api-token`，桌面端经 Electron IPC 取、Web 端由 Vite 注入 meta）。
    细则见 `docs/api.md`「本地访问与鉴权」。
+7. **图标是生成物，不是手写位图**：`pnpm icons` 由 `scripts/build-icons.mjs` 把 SVG 渲染成
+   `build/icon.ico`（16–256）与托盘用 `build/tray-for-{light,dark}.png`（含 `@2x`）。改图标只改脚本里的 path，
+   不要回 `main.cjs` 画像素。托盘配色看注册表 `SystemUsesLightTheme`（任务栏主题），
+   不能只看 `nativeTheme`（那是应用主题，两者可以不一致）。
 
 ## 常见问题
 

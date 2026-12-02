@@ -2,7 +2,11 @@
 node_modules/
 
 # Build output
-build/
+build/*
+# 图标是源产物（pnpm icons 生成），要入库：main.cjs 直接读它们启动
+!build/icon.ico
+!build/icon.png
+!build/tray-*.png
 out/
 lib/
 *.tsbuildinfo
