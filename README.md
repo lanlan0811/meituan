@@ -188,7 +188,7 @@ pnpm dist:win
 
 ```bash
 pnpm verify:server    # 后端 typecheck + 123 个单测（18 个测试文件）
-pnpm verify:ui        # 起 API + preview，跑 59 项 Web 端到端检查并截图到 artifacts/ui
+pnpm verify:ui        # 起 API + preview，跑 62 项 Web 端到端检查并截图到 artifacts/ui
 pnpm verify:desktop   # 跑真实 electron/main.cjs，检查 app:// 加载、跨域、路由与托盘，共 14 项
 pnpm verify           # = server + ui + desktop
 ```

@@ -673,10 +673,54 @@ td:hover .ms-cell{border-color:var(--ts-color-border-focus)}
 
 /* ---------------- 诊断入口（侧栏按钮 + 对话框） ---------------- */
 .ms-side__actions{display:flex;flex-wrap:wrap;gap:var(--ts-space-2)}
-.ms-diag{display:flex;flex-direction:column}
-.ms-diag__row{display:flex;gap:var(--ts-space-3);padding:var(--ts-space-2) 0;border-bottom:1px solid var(--ts-color-border-subtle);font-size:var(--ts-fs-xs)}
-.ms-diag__row:last-of-type{border-bottom:0}
-.ms-diag__label{flex:none;width:112px;color:var(--ts-color-text-muted)}
-.ms-diag__value{flex:1;min-width:0;color:var(--ts-color-text-secondary);word-break:break-all}
-.ms-diag__value--code{font-family:var(--ts-font-mono);font-size:11px;line-height:var(--ts-lh-snug)}
-.ms-diag .ms-setting{margin-top:var(--ts-space-2);border-top:1px solid var(--ts-color-border-subtle);padding-top:var(--ts-space-3)}
+
+/* Modal 头部扩展：标题 + 徽标 + 说明 + 关闭（需要上下文的对话框用） */
+.ms-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--ts-space-4)}
+.ms-dialog-head__text{min-width:0}
+.ms-dialog-head__line{display:flex;align-items:center;gap:var(--ts-space-3)}
+.ms-dialog-head__sub{margin:var(--ts-space-2) 0 0;font-size:var(--ts-fs-xs);line-height:var(--ts-lh-normal);color:var(--ts-color-text-muted)}
+.ms-dialog-close{flex:none;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--ts-radius-sm);background:transparent;color:var(--ts-color-text-muted);cursor:pointer}
+.ms-dialog-close:hover{background:var(--ts-color-action-ghost-hover);color:var(--ts-color-text-primary)}
+.ms-dialog-close .ts-icon{width:14px;height:14px}
+
+/* 诊断对话框：比默认 440px 宽，信息分组排布 + 底部双组动作 */
+.ts-dialog.ms-diag-dialog{width:min(720px,calc(100vw - 48px));max-height:min(820px,calc(100vh - 64px));display:flex;flex-direction:column;overflow:hidden}
+.ms-diag-dialog .ts-dialog__header{padding:var(--ts-space-5) var(--ts-space-6) var(--ts-space-4)}
+.ms-diag-dialog .ts-dialog__body{flex:1 1 auto;min-height:0;overflow:auto;padding:0 var(--ts-space-6) var(--ts-space-1);color:var(--ts-color-text-primary)}
+.ms-diag-dialog .ts-dialog__footer{padding:var(--ts-space-4) var(--ts-space-6)}
+
+.ms-diag-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--ts-space-3);width:100%}
+.ms-diag-foot__group{display:flex;align-items:center;gap:var(--ts-space-2)}
+.ms-diag-foot .ts-btn{gap:var(--ts-space-1)}
+.ms-diag-foot .ts-icon{width:14px;height:14px}
+
+.ms-diag-note{margin:var(--ts-space-3) 0;font-size:var(--ts-fs-xs);color:var(--ts-color-text-muted)}
+
+/* 四项总览：一眼判断「正不正常」 */
+.ms-diag-sum{display:grid;grid-template-columns:repeat(4,1fr);background:var(--ts-color-bg-sunken);border-radius:var(--ts-radius-md);padding:var(--ts-space-3) 0;margin-bottom:var(--ts-space-2)}
+.ms-diag-sum__cell{display:flex;flex-direction:column;gap:var(--ts-space-1);min-width:0;padding:0 var(--ts-space-4);border-left:1px solid var(--ts-color-border-default)}
+.ms-diag-sum__cell:first-child{border-left:0}
+.ms-diag-sum__k{font-size:11px;color:var(--ts-color-text-muted)}
+.ms-diag-sum__v{display:flex;align-items:center;gap:var(--ts-space-1);font-size:var(--ts-fs-sm);font-weight:var(--ts-weight-medium);color:var(--ts-color-text-primary);white-space:nowrap}
+.ms-diag-sum__hint{margin-left:var(--ts-space-1);font-size:11px;font-weight:var(--ts-weight-regular);color:var(--ts-color-text-muted)}
+
+/* 分组：靠留白和发丝线分层，不堆卡片 */
+.ms-diag-sec{padding:var(--ts-space-4) 0 var(--ts-space-1);border-bottom:1px solid var(--ts-color-border-subtle)}
+.ms-diag-sec--last{border-bottom:0}
+.ms-diag-sec__title{font-size:11.5px;font-weight:var(--ts-weight-medium);letter-spacing:.06em;color:var(--ts-color-text-secondary);margin-bottom:var(--ts-space-1)}
+
+.ms-diag-row{display:grid;grid-template-columns:96px 1fr auto;align-items:baseline;gap:var(--ts-space-3);padding:var(--ts-space-2) 0}
+.ms-diag-row--path,.ms-diag-row--setting{align-items:center}
+.ms-diag-row__k{font-size:var(--ts-fs-xs);color:var(--ts-color-text-muted)}
+.ms-diag-row__v{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ts-space-1);min-width:0;font-size:var(--ts-fs-xs);color:var(--ts-color-text-primary);line-height:var(--ts-lh-normal);font-variant-numeric:tabular-nums}
+.ms-diag-row__v--muted{color:var(--ts-color-text-muted)}
+.ms-diag-num{white-space:nowrap}
+.ms-diag-row__muted{margin-left:var(--ts-space-2);color:var(--ts-color-text-muted)}
+.ms-diag-path{min-width:0;font-family:var(--ts-font-mono);font-size:11px;line-height:var(--ts-lh-normal);color:var(--ts-color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms-diag-copy{flex:none;width:24px;height:24px;display:grid;place-items:center;border:1px solid transparent;border-radius:var(--ts-radius-sm);background:transparent;color:var(--ts-color-text-muted);cursor:pointer}
+.ms-diag-copy:hover{border-color:var(--ts-color-border-default);color:var(--ts-color-text-primary)}
+.ms-diag-copy .ts-icon{width:13px;height:13px}
+
+.ms-diag-dot{flex:none;width:6px;height:6px;border-radius:var(--ts-radius-full);background:var(--ts-color-status-success)}
+.ms-diag-dot--idle{background:var(--ts-color-neutral-300)}
+.ms-diag-dot--danger{background:var(--ts-color-status-danger)}

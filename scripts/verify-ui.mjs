@@ -152,6 +152,21 @@ check('侧栏显示数据来源与同步时间', /同步\s*\d{2}:\d{2}/.test(sou
 check('侧栏有数据源徽标：模拟数据 · 可撤销', await textOf('.ms-side__foot .ms-source').then((t) => t.includes('模拟数据 · 可撤销')))
 check('数据卡片带更新时间戳', (await count('.ms-stamp')) > 0)
 
+// ---------- 诊断对话框 ----------
+await clickByText('.ms-side__actions button', '诊断')
+// 等数据真的到了（副标题里也有「运行状态」四个字，不能用它判断）
+await waitFor(() => Boolean(document.querySelector('.ms-diag-dialog .ms-diag-sum')))
+const diagText = await textOf('.ms-diag-dialog')
+check(
+  '诊断对话框按「运行状态 / 文件位置」分组',
+  diagText.includes('运行状态') && diagText.includes('文件位置') && diagText.includes('写操作审计'),
+  diagText.slice(0, 80),
+)
+check('诊断对话框显示数据库与日志路径', diagText.includes('app.db') && diagText.includes('数据库'), '')
+await clickByText('.ms-diag-dialog button', '关闭')
+await waitFor(() => document.querySelector('.ms-diag-dialog') === null)
+check('诊断对话框可关闭', (await page.$('.ms-diag-dialog')) === null)
+
 // ---------- 导出 CSV ----------
 await page.screenshot({ path: `${OUT}/overview.png` })
 await clickByText('button', '导出报表')
