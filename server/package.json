@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "probe": "tsx src/merchant/probe.ts",
+    "probe:write": "tsx src/merchant/probe-write.ts",
     "analyze:probe": "tsx src/merchant/analyze.ts",
     "discover": "tsx src/merchant/discover.ts",
     "capture": "node capture-live.mjs 15"

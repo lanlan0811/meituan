@@ -189,6 +189,157 @@ describe('数据接口', () => {
   })
 })
 
+describe('店铺筛选', () => {
+  it('总览按店返回 KPI / 门店行 / 单店趋势，并带 scope', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const res = await inject(app, { method: 'GET', url: '/api/overview?range=7d&storeId=nanshan' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json<{
+      sub: string
+      kpis: Array<{ label: string; value: string; unit?: string; note?: string }>
+      stores: Array<{ id: string; name: string }>
+      trend: { points: unknown[] }
+      partial: boolean
+      scope?: { storeId: string; storeName: string; metrics: boolean; trend: boolean }
+    }>()
+    expect(body.stores).toHaveLength(1)
+    expect(body.stores[0]?.id).toBe('nanshan')
+    expect(body.kpis.map((item) => item.label)).toEqual(['核销额', '到店核销', '曝光人数', '门店评分'])
+    expect(body.kpis[0]?.value).toBe('¥68,420')
+    expect(body.kpis[1]?.value).toBe('180')
+    expect(body.trend.points).toHaveLength(14)
+    expect(body.sub).toContain('南山旗舰店')
+    expect(body.partial).toBe(false)
+    expect(body.scope).toEqual({
+      storeId: 'nanshan',
+      storeName: '南山旗舰店',
+      metrics: true,
+      trend: true,
+    })
+  })
+
+  it('未知门店 / 非法 storeId 返回 400', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const missing = await inject(app, { method: 'GET', url: '/api/overview?range=7d&storeId=nope' })
+    expect(missing.statusCode).toBe(400)
+    expect(missing.json<{ error: { code: string } }>().error.code).toBe('BAD_REQUEST')
+
+    const empty = await inject(app, { method: 'GET', url: '/api/overview?range=7d&storeId=' })
+    // 空串按未筛选处理，返回全部门店
+    expect(empty.statusCode).toBe(200)
+    expect(empty.json<{ stores: unknown[] }>().stores).toHaveLength(5)
+  })
+
+  it('评价按店收敛列表与汇总，不用账户级数字', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const pending = await inject(app, {
+      method: 'GET',
+      url: '/api/reviews?status=pending&storeId=nanshan',
+    })
+    const pendingBody = pending.json<{
+      items: Array<{ id: string; store: string }>
+      summary: { score: number; total: number; bad: number; replied: number; replyRate: number }
+      dist: Array<{ star: number; count: number }>
+      reasons: unknown[]
+    }>()
+    expect(pendingBody.items).toHaveLength(1)
+    expect(pendingBody.items[0]?.store).toBe('南山旗舰店')
+    expect(pendingBody.summary.total).toBe(36)
+    expect(pendingBody.summary.score).toBe(4.67)
+    expect(pendingBody.summary.bad).toBe(2)
+    expect(pendingBody.summary.replied).toBe(33)
+    expect(pendingBody.dist.reduce((sum, item) => sum + item.count, 0)).toBe(36)
+    expect(pendingBody.reasons.length).toBeGreaterThan(0)
+
+    const replied = await inject(app, {
+      method: 'GET',
+      url: '/api/reviews?status=replied&storeId=futian',
+    })
+    const repliedBody = replied.json<{ items: unknown[]; summary: { total: number } }>()
+    expect(repliedBody.items).toHaveLength(1)
+    expect(repliedBody.summary.total).toBe(29)
+
+    // 不带筛选时仍是账户口径
+    const account = await inject(app, { method: 'GET', url: '/api/reviews?status=pending' })
+    const accountBody = account.json<{ items: unknown[]; summary: { total: number } }>()
+    expect(accountBody.items).toHaveLength(3)
+    expect(accountBody.summary.total).toBe(128)
+  })
+
+  it('没有门店维度数据时返回占位卡，不混账户级数字', async () => {
+    const { app, ctx } = await makeApp()
+    await loginByQr(app)
+
+    // 模拟真实通道：今日/近 30 天只采账户级，没有门店行
+    const today = ctx.snapshots.get('overview:today')
+    expect(today).not.toBeNull()
+    ctx.snapshots.put('overview:today', { ...today!.value, stores: [] })
+
+    const res = await inject(app, { method: 'GET', url: '/api/overview?range=today&storeId=nanshan' })
+    const body = res.json<{
+      kpis: Array<{ value: string }>
+      stores: unknown[]
+      partial: boolean
+      scope: { metrics: boolean; trend: boolean }
+    }>()
+    expect(body.stores).toHaveLength(0)
+    expect(body.kpis).toHaveLength(4)
+    expect(body.kpis.every((item) => item.value === '—')).toBe(true)
+    expect(body.partial).toBe(true)
+    expect(body.scope).toMatchObject({ metrics: false, trend: false })
+  })
+
+  it('旧快照没有 byStore 时按筛选后的列表兜底', async () => {
+    const { app, ctx } = await makeApp()
+    await loginByQr(app)
+
+    const meta = ctx.snapshots.get('reviews:meta')
+    expect(meta).not.toBeNull()
+    ctx.snapshots.put('reviews:meta', { ...meta!.value, byStore: undefined })
+
+    const res = await inject(app, {
+      method: 'GET',
+      url: '/api/reviews?status=pending&storeId=nanshan',
+    })
+    const body = res.json<{
+      items: unknown[]
+      summary: { total: number; score: number; bad: number; replied: number; replyRate: number }
+      dist: Array<{ star: number; count: number }>
+      reasons: unknown[]
+    }>()
+    expect(body.items).toHaveLength(1)
+    expect(body.summary).toMatchObject({ total: 1, score: 2, bad: 1, replied: 0, replyRate: 0 })
+    expect(body.dist.reduce((sum, item) => sum + item.count, 0)).toBe(1)
+    expect(body.reasons).toEqual([])
+  })
+
+  it('兼容旧参数 store=<门店名>，未知门店 400', async () => {
+    const { app } = await makeApp()
+    await loginByQr(app)
+
+    const legacy = await inject(app, {
+      method: 'GET',
+      url: `/api/reviews?status=pending&store=${encodeURIComponent('南山旗舰店')}`,
+    })
+    expect(legacy.statusCode).toBe(200)
+    const legacyBody = legacy.json<{ items: unknown[]; summary: { total: number } }>()
+    expect(legacyBody.items).toHaveLength(1)
+    expect(legacyBody.summary.total).toBe(36)
+
+    const missing = await inject(app, {
+      method: 'GET',
+      url: '/api/reviews?status=pending&storeId=nope',
+    })
+    expect(missing.statusCode).toBe(400)
+  })
+})
+
 describe('会话失效与恢复', () => {
   it('失效后旧数据仍可读、meta 标记 needsReauth、同步被拒', async () => {
     const { app } = await makeApp()

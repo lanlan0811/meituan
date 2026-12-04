@@ -10,7 +10,9 @@ import { SyncService } from './sync'
 import { registerRoutes, type ApiDeps } from './api'
 import { ApiError, isApiError } from './api-error'
 import { seedMockSnapshots } from './seed'
+import { SettingsStore } from './settings'
 import { ensureApiToken, registerApiSecurity } from './security'
+import { WriteService } from './writes/service'
 import type { AuthProvider } from './auth/provider'
 
 export interface AppContext extends ApiDeps {
@@ -30,7 +32,34 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
   const snapshots = new Snapshots(db)
   const session = new SessionStore(db)
   const provider = createAuthProvider(config)
-  const sync = new SyncService({ config, db, snapshots, session, provider })
+  const settings = new SettingsStore(db, snapshots)
+  const writes = new WriteService({
+    config,
+    db,
+    snapshots,
+    session,
+    provider,
+    settings,
+    onRealWrite: (module) => {
+      // 真实写成功后做一次对账同步：失败/正在同步都不影响已经提交成功的结果
+      try {
+        sync.start([module])
+      } catch {
+        // SYNC_IN_PROGRESS：忽略
+      }
+    },
+  })
+  const sync = new SyncService({
+    config,
+    db,
+    snapshots,
+    session,
+    provider,
+    // mock 同步重新 seed 后重放仍生效的业务修改
+    onMockSeeded: () => {
+      writes.reapplyMockJournal()
+    },
+  })
 
   // mock 数据源：首次启动自动灌一份演示快照，登录后即可看到完整界面
   if (config.dataSource === 'mock' && !snapshots.get('stores')) {
@@ -55,7 +84,7 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
   const apiToken = ensureApiToken(config.dataDir)
   registerApiSecurity(app, { token: apiToken, allowedOrigins: config.allowedOrigins })
 
-  registerRoutes(app, { config, db, snapshots, session, provider, sync })
+  registerRoutes(app, { config, db, snapshots, session, provider, sync, settings, writes })
 
   app.setErrorHandler((error, _request, reply) => {
     if (isApiError(error)) {
@@ -84,7 +113,7 @@ export async function createApp(overrides: Partial<ServerConfig> = {}): Promise<
     db.close()
   })
 
-  const ctx: AppContext = { config, db, snapshots, session, provider, sync, apiToken }
+  const ctx: AppContext = { config, db, snapshots, session, provider, sync, settings, writes, apiToken }
   return { app, ctx }
 }
 

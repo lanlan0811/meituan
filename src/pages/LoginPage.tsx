@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Tabs } from '../components/Tabs'
 import { api } from '../data/api'
-import { ApiError } from '../data/client'
+import { describeError } from '../data/client'
 import type { LoginChallenge, QrChallenge } from '../data/types'
 import { useAuth } from '../auth/AuthProvider'
 
@@ -83,7 +83,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       startPolling(challenge.challengeId)
     } catch (err) {
       setQrState('error')
-      setQrError(err instanceof ApiError ? err.message : '二维码获取失败')
+      setQrError(describeError(err, '二维码获取失败'))
     }
   }, [startPolling])
 
@@ -108,7 +108,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       startPolling(challenge.challengeId)
     } catch (err) {
       setQrState('error')
-      setQrError(err instanceof ApiError ? err.message : '打开登录窗口失败')
+      setQrError(describeError(err, '打开登录窗口失败'))
     }
   }, [startPolling])
 
@@ -140,7 +140,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
         finish()
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '模拟扫码失败')
+      setError(describeError(err, '模拟扫码失败'))
     } finally {
       setBusy(false)
     }
@@ -163,7 +163,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       setChallenge(result)
       setCode('')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '登录失败，请重试')
+      setError(describeError(err, '登录失败，请重试'))
     } finally {
       setBusy(false)
     }
@@ -184,7 +184,7 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
       setChallenge(result)
       setCode('')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '验证码提交失败')
+      setError(describeError(err, '验证码提交失败'))
     } finally {
       setBusy(false)
     }
@@ -198,7 +198,8 @@ export function LoginPage({ variant = 'gate', onDone }: LoginPageProps) {
         <ul className="login__points">
           <li>登录后直接进入系统界面，数据全部来自美团经营宝接口</li>
           <li>登录态保存在本机，重启后仍保持登录，除非手动退出</li>
-          <li>当前为只读模式：不会向美团提交任何改价、回复或接单操作</li>
+          <li>模拟数据可撤销：改价、回复、接单开关都能在「操作记录」里回滚</li>
+          <li>真实数据提交不可撤回：录制的写接口会直接写到美团，需二次确认</li>
         </ul>
         <p className="login__foot">数据来源：美团经营宝 e.dianping.com</p>
       </div>

@@ -15,9 +15,14 @@ export function startBackground(ctx: AppContext): () => void {
       const result = await ctx.provider.keepAlive()
       if (result.ok) {
         keepAliveFailures = 0
-        // 之前被误判失效、但 Cookie 其实还在：自动恢复，不用用户重新登录
-        if (!ctx.session.isActive()) ctx.session.login(ctx.session.account() ?? { name: '美团经营宝', storeCount: 0 })
-        else ctx.session.touch()
+        if (ctx.session.isActive()) {
+          ctx.session.touch()
+        } else if (ctx.provider.kind === 'merchant-web') {
+          // 只有真实通道需要「Cookie 其实还在、但被误判失效」时自动恢复。
+          // mock 的 keepAlive 恒为 ok，照做会把用户刚「退出登录」的演示会话又登回去
+          // （而且恢复出来的账号没有名字/店数，界面上是一个空账号）。
+          ctx.session.login(ctx.session.account() ?? { name: '美团经营宝', storeCount: 0 })
+        }
         return
       }
       if (!ctx.session.isActive()) return

@@ -8,16 +8,19 @@ const DATA_REFETCH = 60_000
 export const keys = {
   session: ['session'] as const,
   meta: ['meta'] as const,
-  overview: (range: RangeKey) => ['overview', range] as const,
+  overview: (range: RangeKey, storeId?: string) => ['overview', range, storeId ?? 'all'] as const,
   stores: ['stores'] as const,
   schedule: (day: DayOffset) => ['schedule', day] as const,
-  reviews: (status: 'pending' | 'replied', store?: string) => ['reviews', status, store ?? 'all'] as const,
+  reviews: (status: 'pending' | 'replied', storeId?: string) => ['reviews', status, storeId ?? 'all'] as const,
   products: ['products'] as const,
   prices: ['prices'] as const,
+  writeCapabilities: ['write-capabilities'] as const,
+  writes: (limit: number) => ['writes', limit] as const,
+  settings: ['settings'] as const,
 }
 
-export function useOverview(range: RangeKey) {
-  return useQuery({ queryKey: keys.overview(range), queryFn: () => api.overview(range), staleTime: DATA_STALE, refetchInterval: DATA_REFETCH })
+export function useOverview(range: RangeKey, storeId?: string) {
+  return useQuery({ queryKey: keys.overview(range, storeId), queryFn: () => api.overview(range, storeId), staleTime: DATA_STALE, refetchInterval: DATA_REFETCH })
 }
 
 export function useStores() {
@@ -28,10 +31,10 @@ export function useSchedule(day: DayOffset) {
   return useQuery({ queryKey: keys.schedule(day), queryFn: () => api.schedule(day), staleTime: DATA_STALE, refetchInterval: DATA_REFETCH })
 }
 
-export function useReviews(status: 'pending' | 'replied', store?: string) {
+export function useReviews(status: 'pending' | 'replied', storeId?: string) {
   return useQuery({
-    queryKey: keys.reviews(status, store),
-    queryFn: () => api.reviews(status, store),
+    queryKey: keys.reviews(status, storeId),
+    queryFn: () => api.reviews(status, storeId),
     staleTime: DATA_STALE,
     refetchInterval: DATA_REFETCH,
   })
@@ -47,4 +50,31 @@ export function usePrices() {
 
 export function useMeta() {
   return useQuery({ queryKey: keys.meta, queryFn: api.meta, refetchInterval: 30_000 })
+}
+
+/* ---------------- 写模式 ---------------- */
+
+/** 写能力清单：mock 全可用、真实通道未录制时禁用并给原因 */
+export function useWriteCapabilities() {
+  return useQuery({
+    queryKey: keys.writeCapabilities,
+    queryFn: api.writeCapabilities,
+    staleTime: DATA_STALE,
+    refetchInterval: DATA_REFETCH,
+  })
+}
+
+/** 操作记录（审计）：撤销后由失效逻辑统一刷新 */
+export function useMutations(limit = 100) {
+  return useQuery({
+    queryKey: keys.writes(limit),
+    queryFn: () => api.writes({ limit }),
+    staleTime: 5_000,
+    refetchInterval: DATA_REFETCH,
+  })
+}
+
+/** 本地设置：营业设置 / 提醒 / 模板 / 草稿 */
+export function useSettings() {
+  return useQuery({ queryKey: keys.settings, queryFn: api.settings, staleTime: DATA_STALE })
 }

@@ -19,6 +19,11 @@ export interface OverviewSnapshot {
   stores: StoreRow[]
 }
 
+/** 趋势快照：账户级序列 + 可选的按门店序列（真实通道暂无） */
+export interface TrendSnapshot extends TrendSeries {
+  byStore?: Record<string, TrendSeries>
+}
+
 export interface ScheduleSnapshot {
   label: string
   weekday: string
@@ -29,10 +34,15 @@ export interface ScheduleSnapshot {
   stats: { used: number; total: number; pending: number; fullSlots: number; arrivalRate: number }
 }
 
-export interface ReviewsMetaSnapshot {
+export interface StoreReviewMeta {
   summary: ReviewSummary
   dist: Array<{ star: number; count: number }>
   reasons: Array<{ label: string; value: number }>
+}
+
+export interface ReviewsMetaSnapshot extends StoreReviewMeta {
+  /** 按门店 id 的汇总；旧快照没有时 API 用评价列表兜底 */
+  byStore?: Record<string, StoreReviewMeta>
 }
 
 export interface PricesSnapshot {
@@ -48,8 +58,8 @@ export interface SnapshotMap {
   'overview:today': OverviewSnapshot
   'overview:7d': OverviewSnapshot
   'overview:30d': OverviewSnapshot
-  'trend:14': TrendSeries
-  'trend:30': TrendSeries
+  'trend:14': TrendSnapshot
+  'trend:30': TrendSnapshot
   'schedule:-1': ScheduleSnapshot
   'schedule:0': ScheduleSnapshot
   'schedule:1': ScheduleSnapshot

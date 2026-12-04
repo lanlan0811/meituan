@@ -2,11 +2,15 @@ import { useCallback, useState } from 'react'
 import { NavLink, Navigate, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toast } from './components/Toast'
+import { SourceBadge } from './components/SourceBadge'
+import { StoreScopeSelect } from './components/StoreScopeSelect'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { StoreScopeProvider, useScopedStore } from './store/StoreScopeStore'
 import { ToastProvider, useToast } from './store/ToastStore'
 import { api } from './data/api'
 import { ApiError } from './data/client'
-import { useReviews, useStores } from './data/hooks'
+import { useMutations, useReviews } from './data/hooks'
+import { ActivityPage } from './pages/ActivityPage'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ProductsPage } from './pages/ProductsPage'
@@ -47,6 +51,17 @@ const NAV = [
       <>
         <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
         <path d="M3 7l9 4 9-4M12 11v10" />
+      </>
+    ),
+  },
+  {
+    key: 'activity',
+    to: '/activity',
+    label: '操作记录',
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3.5 2" />
       </>
     ),
   },
@@ -120,17 +135,19 @@ interface ShellProps {
 function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const { pathname } = useLocation()
   const pageKey = pathname.split('/')[1] || 'overview'
-  const { toast, showToast } = useToast()
+  const { toast, action, showToast } = useToast()
   const { meta } = useAuth()
-  const stores = useStores()
-  const reviews = useReviews('pending')
+  const scope = useScopedStore()
+  const reviews = useReviews('pending', scope.activeId)
+  const mutations = useMutations(100)
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
 
   const counts: Record<string, number> = {
-    stores: stores.data?.items.length ?? 0,
+    stores: scope.store ? 1 : scope.stores.length,
     reviews: reviews.data?.items.length ?? 0,
+    activity: mutations.data?.undoableCount ?? 0,
   }
 
   const lastSync = meta?.lastSync
@@ -190,8 +207,10 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
         <aside className="ms-side">
           <div className="ms-brand">
             <span className="ms-brand__name">管理系统</span>
-            <span className="ms-brand__meta">美团 · 经营宝 · {stores.data?.items.length ?? 0} 店</span>
+            <span className="ms-brand__meta">美团 · 经营宝 · {scope.stores.length} 店</span>
           </div>
+
+          <StoreScopeSelect items={scope.stores} loading={scope.loading} />
 
           <nav className="ms-nav" aria-label="主导航">
             {NAV.map((item) => (
@@ -220,7 +239,9 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
                     className={
                       item.key === 'reviews'
                         ? 'ms-nav__count ms-nav__count--alert'
-                        : 'ms-nav__count'
+                        : item.key === 'activity'
+                          ? 'ms-nav__count ms-nav__count--undo'
+                          : 'ms-nav__count'
                     }
                   >
                     {counts[item.key]}
@@ -235,6 +256,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
               <span className={expired ? 'ms-dot ms-dot--off' : 'ms-dot'} />
               {sourceLabel} · 同步 {lastSyncLabel}
             </span>
+            <SourceBadge dataSource={meta?.dataSource ?? 'mock'} />
             <span className="ms-side__hint">
               {expired ? '登录已失效，数据停在最后一次同步' : `账号 ${meta?.session.account?.name ?? '—'} · 登录态已常驻`}
             </span>
@@ -296,11 +318,12 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
             <Route path="/stores" element={<StoresPage />} />
             <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/products" element={<ProductsPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
             <Route path="*" element={<Navigate to="/overview" replace />} />
           </Routes>
         </main>
 
-        <Toast message={toast} />
+        <Toast message={toast} action={action} />
       </div>
     </>
   )
@@ -310,7 +333,9 @@ export function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <Root />
+        <StoreScopeProvider>
+          <Root />
+        </StoreScopeProvider>
       </ToastProvider>
     </AuthProvider>
   )

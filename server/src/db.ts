@@ -56,7 +56,95 @@ export class Db {
       );
 
       CREATE INDEX IF NOT EXISTS idx_raw_module ON raw_payload(module, collected_at);
+
+      CREATE TABLE IF NOT EXISTS mutation (
+        id TEXT PRIMARY KEY,
+        at TEXT NOT NULL,
+        op TEXT NOT NULL,
+        module TEXT NOT NULL,
+        label TEXT NOT NULL,
+        target TEXT,
+        summary TEXT NOT NULL,
+        data_source TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        reversible INTEGER NOT NULL DEFAULT 0,
+        patches_before TEXT,
+        patches_after TEXT,
+        undo_of TEXT,
+        error TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_mutation_at ON mutation(at);
+      CREATE INDEX IF NOT EXISTS idx_mutation_status ON mutation(status, data_source);
     `)
+  }
+
+  /* ---------------- 写操作审计（mutation） ---------------- */
+
+  insertMutation(row: MutationRowInput): void {
+    this.sqlite
+      .prepare(
+        `INSERT INTO mutation
+           (id, at, op, module, label, target, summary, data_source, kind, status, reversible, patches_before, patches_after, undo_of, error)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        row.at,
+        row.op,
+        row.module,
+        row.label,
+        row.target ?? null,
+        row.summary,
+        row.dataSource,
+        row.kind,
+        row.status,
+        row.reversible ? 1 : 0,
+        row.patchesBefore ?? null,
+        row.patchesAfter ?? null,
+        row.undoOf ?? null,
+        row.error ?? null,
+      )
+  }
+
+  /** 最近的操作记录（默认按时间倒序），`at` 相同再按写入顺序倒序 */
+  listMutations(query: { limit?: number; module?: string; status?: string } = {}): MutationRow[] {
+    const where: string[] = []
+    const params: Array<string | number> = []
+    if (query.module) {
+      where.push('module = ?')
+      params.push(query.module)
+    }
+    if (query.status) {
+      where.push('status = ?')
+      params.push(query.status)
+    }
+    const limit = Math.min(Math.max(query.limit ?? 100, 1), 500)
+    const sql = `SELECT * FROM mutation ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, rowid DESC LIMIT ?`
+    const rows = this.sqlite.prepare(sql).all(...params, limit) as unknown as MutationDbRow[]
+    return rows.map(toMutationRow)
+  }
+
+  getMutation(id: string): MutationRow | null {
+    const row = this.sqlite.prepare('SELECT * FROM mutation WHERE id = ?').get(id) as MutationDbRow | undefined
+    return row ? toMutationRow(row) : null
+  }
+
+  setMutationStatus(id: string, status: string): void {
+    this.sqlite.prepare('UPDATE mutation SET status = ? WHERE id = ?').run(status, id)
+  }
+
+  /** 仍处于 applied 的记录，按 at,rowid 升序（mock 同步重放与撤销冲突判定都用它） */
+  listAppliedMutations(dataSource: string): MutationRow[] {
+    const rows = this.sqlite
+      .prepare("SELECT * FROM mutation WHERE data_source = ? AND status = 'applied' ORDER BY at ASC, rowid ASC")
+      .all(dataSource) as unknown as MutationDbRow[]
+    return rows.map(toMutationRow)
+  }
+
+  clearMutations(): void {
+    this.sqlite.exec('DELETE FROM mutation')
   }
 
   getRaw<T>(key: string): { value: T; updatedAt: string } | null {
@@ -204,5 +292,65 @@ export class Db {
 
   close(): void {
     this.sqlite.close()
+  }
+}
+
+/* ---------------- mutation 行类型 ---------------- */
+
+interface MutationDbRow {
+  id: string
+  at: string
+  op: string
+  module: string
+  label: string
+  target: string | null
+  summary: string
+  data_source: string
+  kind: string
+  status: string
+  reversible: number
+  patches_before: string | null
+  patches_after: string | null
+  undo_of: string | null
+  error: string | null
+}
+
+export interface MutationRow {
+  id: string
+  at: string
+  op: string
+  module: string
+  label: string
+  target?: string
+  summary: string
+  dataSource: string
+  kind: string
+  status: string
+  reversible: boolean
+  patchesBefore?: string
+  patchesAfter?: string
+  undoOf?: string
+  error?: string
+}
+
+export interface MutationRowInput extends MutationRow {}
+
+function toMutationRow(row: MutationDbRow): MutationRow {
+  return {
+    id: row.id,
+    at: row.at,
+    op: row.op,
+    module: row.module,
+    label: row.label,
+    target: row.target ?? undefined,
+    summary: row.summary,
+    dataSource: row.data_source,
+    kind: row.kind,
+    status: row.status,
+    reversible: row.reversible === 1,
+    patchesBefore: row.patches_before ?? undefined,
+    patchesAfter: row.patches_after ?? undefined,
+    undoOf: row.undo_of ?? undefined,
+    error: row.error ?? undefined,
   }
 }

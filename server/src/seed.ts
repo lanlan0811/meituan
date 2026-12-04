@@ -15,11 +15,14 @@ import {
   REVIEWS_REPLIED,
   REVIEW_REASONS,
   STORES,
+  STORE_RATING_DIST,
+  STORE_REVIEW_REASONS,
+  STORE_REVIEW_REPLIED,
   capacityFor,
   capacityStats,
 } from '../../shared/seed'
 import { addDays, formatDateCN, isoDate, weekdayCN } from './config'
-import type { Snapshots } from './snapshots'
+import type { Snapshots, StoreReviewMeta, TrendSnapshot } from './snapshots'
 
 /** 近 14 天核销额（元），与设计稿折线形状一致 */
 const TREND_14 = [
@@ -61,7 +64,59 @@ function scaledStores(range: 'today' | '7d' | '30d'): StoreRow[] {
     revenue: Math.round(store.revenue * scale),
     exposure: Math.round(store.exposure * scale),
     visits: Math.round(store.visits * scale),
+    redeemedCount: Math.round((store.redeemedCount ?? 0) * scale),
+    pendingCount: Math.round((store.pendingCount ?? 0) * scale),
+    refundedCount: Math.round((store.refundedCount ?? 0) * scale),
   }))
+}
+
+/**
+ * 把账户级日趋势按门店营收占比拆到每一家（余数补最后一家），
+ * 保证逐日各店相加 = 原账户值，避免「单店趋势和总览对不上」。
+ */
+function splitTrendByStore(series: TrendSeries, stores: StoreRow[]): Record<string, TrendSeries> {
+  const total = stores.reduce((sum, store) => sum + store.revenue, 0) || 1
+  const shares = stores.map((store) => store.revenue / total)
+  const byStore: Record<string, TrendSeries> = {}
+  for (const store of stores) {
+    byStore[store.id] = { points: [], weekendDates: [...series.weekendDates] }
+  }
+  for (const point of series.points) {
+    let assigned = 0
+    stores.forEach((store, index) => {
+      const isLast = index === stores.length - 1
+      const value = isLast ? Math.max(0, point.value - assigned) : Math.round(point.value * shares[index]!)
+      assigned += value
+      byStore[store.id]!.points.push({ date: point.date, value })
+    })
+  }
+  return byStore
+}
+
+/** mock 数据的按门店评价汇总：各店相加与账户口径一致（见 shared/seed 的常量） */
+function buildStoreReviewMeta(): Record<string, StoreReviewMeta> {
+  const byStore: Record<string, StoreReviewMeta> = {}
+  for (const store of STORES) {
+    const dist = (STORE_RATING_DIST[store.id] ?? []).map((item) => ({ ...item }))
+    const total = dist.reduce((sum, item) => sum + item.count, 0)
+    const weighted = dist.reduce((sum, item) => sum + item.star * item.count, 0)
+    const bad = dist
+      .filter((item) => item.star <= 2)
+      .reduce((sum, item) => sum + item.count, 0)
+    const replied = STORE_REVIEW_REPLIED[store.id] ?? 0
+    byStore[store.id] = {
+      summary: {
+        score: total > 0 ? Math.round((weighted / total) * 100) / 100 : 0,
+        total,
+        bad,
+        replied,
+        replyRate: total > 0 ? Math.round((replied / total) * 100) : 0,
+      },
+      dist,
+      reasons: STORE_REVIEW_REASONS[store.id] ?? [],
+    }
+  }
+  return byStore
 }
 
 function rangeSub(range: 'today' | '7d' | '30d', today: Date): string {
@@ -106,7 +161,6 @@ export function seedMockSnapshots(snapshots: Snapshots, now = new Date()): void 
   )
   snapshots.put('stores:log', buildSyncLog(now), at)
 
-  const stores7d = scaledStores('7d')
   for (const range of ['today', '7d', '30d'] as const) {
     snapshots.put(
       `overview:${range}`,
@@ -114,10 +168,13 @@ export function seedMockSnapshots(snapshots: Snapshots, now = new Date()): void 
       at,
     )
   }
-  void stores7d
 
-  snapshots.put('trend:14', buildTrend(TREND_14, now), at)
-  snapshots.put('trend:30', buildTrend(TREND_30, now), at)
+  const trend14 = buildTrend(TREND_14, now)
+  const trend30 = buildTrend(TREND_30, now)
+  const trend14Snapshot: TrendSnapshot = { ...trend14, byStore: splitTrendByStore(trend14, STORES) }
+  const trend30Snapshot: TrendSnapshot = { ...trend30, byStore: splitTrendByStore(trend30, STORES) }
+  snapshots.put('trend:14', trend14Snapshot, at)
+  snapshots.put('trend:30', trend30Snapshot, at)
 
   for (const offset of [-1, 0, 1] as const) {
     const day = addDays(now, offset)
@@ -156,6 +213,7 @@ export function seedMockSnapshots(snapshots: Snapshots, now = new Date()): void 
       summary: RATING_SUMMARY,
       dist: RATING_DIST,
       reasons: REVIEW_REASONS,
+      byStore: buildStoreReviewMeta(),
     },
     at,
   )

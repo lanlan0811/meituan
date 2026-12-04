@@ -128,6 +128,10 @@ export const overviewCollector: Collector = {
             exposure: shotFlow?.exposure ?? 0,
             ctr: shotFlow?.exposureToVisitRate ?? 0,
             visits: shotFlow?.visits ?? 0,
+            // 门店维度券数：核销分析接口已经按店返回，不用额外请求
+            redeemedCount: shopRedeem?.redeemedCount ?? 0,
+            pendingCount: shopRedeem?.pendingCount ?? 0,
+            refundedCount: shopRedeem?.refundedCount ?? 0,
             mom: 0,
             authExpiresAt: '',
             authExpiringSoon: false,

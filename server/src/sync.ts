@@ -31,6 +31,8 @@ interface SyncDeps {
   provider: AuthProvider
   /** 测试注入用；生产走 registry */
   collectors?: (module: SyncModule) => Collector | undefined
+  /** mock 重新 seed 之后立刻回调（用于重放仍生效的业务修改，避免同步冲掉用户改动） */
+  onMockSeeded?: () => void
 }
 
 /** 采集编排：v1 只有 mock 数据源会真正产出数据；经营宝采集器在 M0 之后补 */
@@ -151,6 +153,8 @@ export class SyncService {
   private async execute(modules: SyncModule[], runId: string): Promise<SyncModuleResult[]> {
     if (this.deps.config.dataSource === 'mock') {
       seedMockSnapshots(this.deps.snapshots)
+      // 重新 seed 会把快照打回演示数据；立刻按时间顺序重放仍 applied 的业务修改
+      this.deps.onMockSeeded?.()
       return modules.map((module) => ({ module, status: 'done' as const, rawCount: 0 }))
     }
 

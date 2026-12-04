@@ -11,6 +11,8 @@ export type ClientErrorCode =
   | 'UPSTREAM_FAILED'
   | 'INVALID_CREDENTIALS'
   | 'BAD_REQUEST'
+  | 'CONFLICT'
+  | 'IRREVERSIBLE'
   | 'UNAUTHORIZED'
   | 'BAD_ORIGIN'
   | 'BAD_HOST'
@@ -28,6 +30,39 @@ export class ApiError extends Error {
 }
 
 const TOKEN_HEADER = 'x-api-token'
+
+/**
+ * 把「本地访问闸门」的错误翻成用户能照着做的提示。
+ *
+ * 这几条的后端原文是写给 curl / 脚本的（"请带上 x-api-token 请求头"），直接显示在
+ * 界面里会让人以为要手动配令牌——真正的原因是页面手里的令牌和后端对不上。
+ * 原文只 warn 一次，留给排查用。
+ */
+const warned = new Set<string>()
+
+function warnOnce(code: string, message: string): void {
+  const key = `${code}:${message}`
+  if (warned.has(key)) return
+  warned.add(key)
+  console.warn('[api]', code, message)
+}
+
+export function describeError(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback
+  switch (error.code) {
+    case 'UNAUTHORIZED':
+      warnOnce(error.code, error.message)
+      return '本地数据服务的访问令牌对不上：请重启桌面端（或刷新页面）后再试'
+    case 'BAD_ORIGIN':
+      warnOnce(error.code, error.message)
+      return '当前页面来源不被数据服务接受：请从桌面端或 pnpm dev 打开'
+    case 'BAD_HOST':
+      warnOnce(error.code, error.message)
+      return '只能通过 127.0.0.1 / localhost 访问本机数据服务'
+    default:
+      return error.message
+  }
+}
 
 /**
  * 接口令牌从哪来：
@@ -55,9 +90,36 @@ async function resolveToken(): Promise<string | null> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   body?: unknown
   timeoutMs?: number
+}
+
+function requestHeaders(body: unknown, token: string | null): Record<string, string> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (token) headers[TOKEN_HEADER] = token
+  return headers
+}
+
+function errorFromResponse(status: number, text: string): ApiError {
+  try {
+    const payload = JSON.parse(text) as { error?: { code?: string; message?: string } } | null
+    return new ApiError(
+      (payload?.error?.code as ClientErrorCode | undefined) ?? 'UNKNOWN',
+      payload?.error?.message ?? `请求失败（${status}）`,
+      status,
+    )
+  } catch {
+    return new ApiError('UNKNOWN', text.slice(0, 200) || `请求失败（${status}）`, status)
+  }
+}
+
+function offlineError(error: unknown): ApiError {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return new ApiError('OFFLINE', '数据服务响应超时，请确认后端已启动', 0)
+  }
+  return new ApiError('OFFLINE', '连不上数据服务，请先启动后端（pnpm api）', 0)
 }
 
 async function send<T>(path: string, options: RequestOptions, token: string | null): Promise<T> {
@@ -66,12 +128,9 @@ async function send<T>(path: string, options: RequestOptions, token: string | nu
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    if (token) headers[TOKEN_HEADER] = token
-
     const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
-      headers,
+      headers: requestHeaders(body, token),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     })
@@ -79,24 +138,36 @@ async function send<T>(path: string, options: RequestOptions, token: string | nu
     if (response.status === 204) return undefined as T
 
     const text = await response.text()
+    if (!response.ok) throw errorFromResponse(response.status, text)
     const payload = text ? (JSON.parse(text) as unknown) : null
-
-    if (!response.ok) {
-      const error = (payload as { error?: { code?: string; message?: string } } | null)?.error
-      throw new ApiError(
-        (error?.code as ClientErrorCode | undefined) ?? 'UNKNOWN',
-        error?.message ?? `请求失败（${response.status}）`,
-        response.status,
-      )
-    }
-
     return payload as T
   } catch (error) {
     if (error instanceof ApiError) throw error
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new ApiError('OFFLINE', '数据服务响应超时，请确认后端已启动', 0)
-    }
-    throw new ApiError('OFFLINE', '连不上数据服务，请先启动后端（pnpm api）', 0)
+    throw offlineError(error)
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/** 取纯文本响应（CSV 导出用；同样带令牌、同样把错误码翻成 ApiError） */
+async function sendText(path: string, options: RequestOptions, token: string | null): Promise<string> {
+  const { method = 'GET', body, timeoutMs = 30_000 } = options
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: requestHeaders(body, token),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    })
+    const text = await response.text()
+    if (!response.ok) throw errorFromResponse(response.status, text)
+    return text
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw offlineError(error)
   } finally {
     window.clearTimeout(timer)
   }
@@ -115,4 +186,32 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
     throw error
   }
+}
+
+export async function requestText(path: string, options: RequestOptions = {}): Promise<string> {
+  const token = await resolveToken()
+  try {
+    return await sendText(path, options, token)
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
+      cachedToken = undefined
+      const fresh = await resolveToken()
+      if (fresh && fresh !== token) return sendText(path, options, fresh)
+    }
+    throw error
+  }
+}
+
+/** 把文本（CSV 等）存成本地文件；Electron 与浏览器行为一致 */
+export function downloadTextFile(filename: string, text: string, mime = 'text/csv;charset=utf-8'): void {
+  const blob = new Blob([text], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }

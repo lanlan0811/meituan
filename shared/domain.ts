@@ -31,6 +31,12 @@ export interface StoreRow {
   visits: number
   /** 环比，百分比数值，可为负 */
   mom: number
+  /** 已核销券数（门店维度；仅近 7 天真实采集，mock 三个范围都有） */
+  redeemedCount?: number
+  /** 待使用券数 */
+  pendingCount?: number
+  /** 已退款券数 */
+  refundedCount?: number
   authExpiresAt: string
   authExpiringSoon: boolean
   accepting: boolean
@@ -59,6 +65,8 @@ export interface ReviewItem {
   id: string
   rating: number
   store: string
+  /** 门店 id：按店筛选的稳定关联；旧快照没有时回退用 store 名称 */
+  storeId?: string
   project: string
   time: string
   body: string
@@ -111,6 +119,16 @@ export interface TrendSeries {
   weekendDates: string[]
 }
 
+/** 按门店筛选时的口径说明（不带 storeId 的响应没有这个字段） */
+export interface StoreScopeInfo {
+  storeId: string
+  storeName: string
+  /** 当前时间范围是否有门店维度指标 */
+  metrics: boolean
+  /** 当前时间范围是否有门店维度趋势 */
+  trend: boolean
+}
+
 export interface OverviewResponse {
   range: RangeKey
   /** 副标题上的一句话口径说明 */
@@ -121,6 +139,8 @@ export interface OverviewResponse {
   updatedAt: string
   /** 有模块未接入/未同步时为 true，前端展示“部分数据未接入” */
   partial: boolean
+  /** 仅按门店筛选时存在 */
+  scope?: StoreScopeInfo
 }
 
 export interface StoreSettings {
@@ -291,4 +311,107 @@ export interface SyncRunResponse {
   startedAt: string
   finishedAt?: string
   modules: SyncModuleResult[]
+}
+
+/* ------------------------------------------------------------------ *
+ * 写模式（模拟可撤销 / 真实不可撤销）
+ * ------------------------------------------------------------------ */
+
+export type WriteModule = 'reviews' | 'stores' | 'products' | 'prices'
+
+/**
+ * - `local`：只存在本机的配置（营业设置/提醒/模板/草稿），不审计、不涉及撤销；
+ * - `upstream`：会改到门店业务数据的操作（回复/接单/商品/价格），落审计。
+ */
+export type WriteKind = 'local' | 'upstream'
+
+export type WriteOpId =
+  | 'review.reply'
+  | 'review.batch-reply'
+  | 'store.accepting'
+  | 'product.create'
+  | 'product.update'
+  | 'price.update'
+  | 'price.align'
+  /** 撤销本身也留一条审计，但不可再撤销 */
+  | 'system.undo'
+
+export interface WriteCapability {
+  id: WriteOpId
+  module: WriteModule
+  label: string
+  description: string
+  kind: WriteKind
+  risk: 'low' | 'medium' | 'high'
+  enabled: boolean
+  disabledReason?: string
+  /** 当前数据源下执行后能否撤销 */
+  reversible: boolean
+}
+
+export interface WriteCapabilitiesResponse {
+  dataSource: DataSource
+  /** 已录制的真实写接口数 */
+  recordedUpstream: number
+  totalUpstream: number
+  items: WriteCapability[]
+}
+
+export type MutationStatus = 'applied' | 'failed' | 'undone'
+
+export interface MutationRecord {
+  id: string
+  at: string
+  op: WriteOpId
+  module: string
+  label: string
+  target?: string
+  summary: string
+  dataSource: DataSource
+  kind: WriteKind
+  status: MutationStatus
+  reversible: boolean
+  undoable: boolean
+  /** 「之后又有修改」「当前数据已变化」 */
+  undoBlockedReason?: string
+  undoOf?: string
+  error?: string
+}
+
+export interface MutationsResponse {
+  items: MutationRecord[]
+  undoableCount: number
+}
+
+/** 写接口统一响应：单条操作 records.length === 1；mock 批量回复原子化也是 1 条 */
+export interface WriteResponse {
+  records: MutationRecord[]
+  result?: unknown
+}
+
+export interface UndoResponse {
+  record: MutationRecord
+  original: MutationRecord
+}
+
+export interface ReviewNoticeSettings {
+  enabled: boolean
+  newReview: boolean
+  badReview: boolean
+  dailyDigest: boolean
+}
+
+export interface ReviewDraft {
+  reviewId: string
+  text: string
+  updatedAt: string
+}
+
+export interface SettingsResponse {
+  stores: StoreSettings
+  reviews: {
+    notice: ReviewNoticeSettings
+    templates: ReplyTemplate[]
+    drafts: ReviewDraft[]
+  }
 }

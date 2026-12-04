@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ApiError } from '../data/client'
+import { ApiError, describeError } from '../data/client'
 
 export function PageSkeleton({ rows = 3 }: { rows?: number }) {
   return (
@@ -21,7 +21,7 @@ export function PageSkeleton({ rows = 3 }: { rows?: number }) {
 export function PageError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const message =
     error instanceof ApiError
-      ? error.message
+      ? describeError(error, '加载失败，请稍后重试')
       : error instanceof Error
         ? error.message
         : '加载失败，请稍后重试'

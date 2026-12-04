@@ -34,21 +34,57 @@ function fitToWorkArea() {
   }
 }
 
+/** 后端地址：与 `src/data/client.ts` 的默认值一致；后端换端口时用 API_BASE_URL 覆盖 */
+const API_BASE = (process.env.API_BASE_URL ?? 'http://127.0.0.1:8787').replace(/\/$/, '')
+
 /**
- * 后端数据目录，必须和 `server/src/config.ts` 的 defaultDataDir 一致：
- * 真实通道（merchant-web）用 `dental-ops/` 根目录，mock 用 `dental-ops/mock`。
- * 桌面端只服务真实通道，所以这里取根目录；DATA_DIR 可覆盖。
+ * 令牌兜底目录：只在后端没起来（`/api/health` 连不上）时用。
+ * 顺序与 `server/src/config.ts` 的数据目录规则一致：显式 DATA_DIR → 真实通道 → mock 通道。
  */
-function serverDataDir() {
-  if (process.env.DATA_DIR) return process.env.DATA_DIR
+function tokenFileCandidates() {
+  const list = []
+  if (process.env.API_TOKEN_FILE) list.push(process.env.API_TOKEN_FILE)
+  if (process.env.DATA_DIR) list.push(path.join(process.env.DATA_DIR, 'api-token'))
   const base = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
-  return path.join(base, 'dental-ops')
+  list.push(path.join(base, 'dental-ops', 'api-token'))
+  list.push(path.join(base, 'dental-ops', 'mock', 'api-token'))
+  return list
 }
 
-/** 读本地 API 令牌：渲染层每次请求都要带上它，否则后端会 401 */
-function readApiToken() {
+/**
+ * 读本地 API 令牌：渲染层每次请求都要带上它，否则后端会 401。
+ *
+ * 以「正在运行的后端」为准：`/api/health` 是免令牌探针，它返回的 `dbPath` 就是后端
+ * 实际用的数据目录，令牌文件 `api-token` 与 `app.db` 同目录。
+ * 不能按目录猜：mock（`dental-ops/mock`）与真实通道（`dental-ops`）各有各的令牌，
+ * 桌面端写死根目录、后端却跑 mock 时，所有接口都会 401（2026-12-03 的登录页故障）。
+ */
+async function readApiToken() {
+  const fromEnv = process.env.API_TOKEN?.trim()
+  if (fromEnv) return fromEnv
+
+  const fromHealth = await readTokenFromHealth()
+  if (fromHealth) return fromHealth
+
+  for (const file of tokenFileCandidates()) {
+    try {
+      const token = fs.readFileSync(file, 'utf8').trim()
+      if (token) return token
+    } catch {
+      // 下一个候选
+    }
+  }
+  return ''
+}
+
+async function readTokenFromHealth() {
   try {
-    return fs.readFileSync(path.join(serverDataDir(), 'api-token'), 'utf8').trim()
+    const response = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(1500) })
+    if (!response.ok) return ''
+    const health = await response.json()
+    if (!health || typeof health.dbPath !== 'string') return ''
+    // dbPath 形如 <dataDir>/app.db
+    return fs.readFileSync(path.join(path.dirname(health.dbPath), 'api-token'), 'utf8').trim()
   } catch {
     return ''
   }

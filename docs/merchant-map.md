@@ -76,13 +76,74 @@
 - 登录成功判定：URL 回到 `e.dianping.com/app/merchant-platform` 且存在 `dper` cookie；
 - 详细流程见 `docs/login-flow.md`；演示模式的二维码是占位图，不能扫。
 
+## 4.4 写接口录制（`pnpm probe:write`）
+
+读接口靠采集器（同步时自动跑）；**写接口不能猜**，必须录一次真实操作再回放。
+
+1. 启动录制（复用本机登录 profile，或 `MERCHANT_CDP_URL=http://127.0.0.1:9222` 复用已开的调试端口）：
+
+   ```bash
+   pnpm probe:write
+   ```
+
+2. 在打开的浏览器里登录经营宝，**一次只做一个写动作**，方便把请求和操作对上号：
+   - 评价管理 → 回复一条评价 → 发布；
+   - 门店管理 → 切一次接单开关；
+   - 团购商品 → 改一次价 / 新建或编辑一个套餐。
+3. 终端会实时打印候选请求（域名限定 `e.dianping.com` / `e.meituan.com`，只收非 GET 的 xhr/fetch）。
+   `Ctrl+C` 输出 `docs/probe/write-<时间戳>.json`（token / sig 类字段已脱敏）。
+4. 把候选填进 `server/src/merchant/write-endpoints.json`，把真实 id 换成占位符，再置 `enabled:true`：
+
+   ```json
+   {
+     "review.reply": {
+       "enabled": true,
+       "method": "POST",
+       "path": "/api/merchant/review/reply",
+       "body": { "reviewId": "{{reviewId}}", "content": "{{text}}" },
+       "note": "评价管理 → 回复 → 发布（2026-12-xx 录制）"
+     }
+   }
+   ```
+
+   可用占位符：`{{reviewId}}`、`{{text}}`、`{{storeId}}`、`{{storeNo}}`、`{{accepting}}`、
+   `{{productId}}`、`{{name}}`、`{{description}}`、`{{price}}`、`{{stock}}`、`{{rowId}}`、`{{store}}`。
+   只接受 `x-www-form-urlencoded` 的接口用 `"form": { "shopId": "{{storeId}}" }` 代替 `body`。
+5. 保存即生效：`GET /api/writes/capabilities` 的 `recordedUpstream` 会立刻 +1，界面上对应按钮从禁用变为可用。
+   **录制工具不会自动启用任何端点**，避免把探测流量当成正式写接口。
+
+已录制的真实样例（2026-12-04，门店 500263599）：
+
+```json
+{
+  "review.reply": {
+    "enabled": true,
+    "method": "POST",
+    "path": "/review/app/reply/ajax/reviewreply?yodaReady=h5&csecplatform=4&csecversion=4.3.0",
+    "body": {
+      "clientType": 1,
+      "platform": 0,
+      "content": "{{text}}",
+      "replyId": 0,
+      "shopIdStr": "{{storeId}}",
+      "reviewId": "{{reviewId:number}}",
+      "userId": 0
+    }
+  }
+}
+```
+
+注意两点：① 原 URL 里的 `mtgsig` 是页面 SDK 每次现签的，**不要写进模板**（写死即失效，伪造签名是红线）；
+② `{{x:number}}` / `{{x:bool}}` 是类型标注，默认按字符串输出（`shopIdStr` 必须是字符串）。
+
+
 ## 5. 已知风险与对策
 
 | 风险 | 对策 |
 | --- | --- |
 | 登录页改版 | 选择器全部在 `selectors.json` 里配多候选，改配置不改代码 |
 | 接口字段变化 | 每个模块落 `raw_payload` + `schemaHash`，变化时前端提示「接口可能改版」 |
-| 风控 / 账号风险 | 15 分钟低频、单并发、只读；不做滑块自动化、不伪造签名 |
+| 风控 / 账号风险 | 15 分钟低频、单并发；写操作串行、间隔 ≥1.2s、绝不自动重试；不做滑块自动化、不伪造签名 |
 | 部分数据不在经营宝 | 前端对应卡片显示「该模块未接入」；预留 `e.meituan.com` 适配器 |
 | 会话失效 | storageState + 持久化 profile + 5 分钟保活；失效时一键重新登录，数据不清空 |
 
@@ -92,6 +153,8 @@
 - 浏览器管理：`server/src/merchant/browser.ts`
 - 选择器：`server/src/merchant/selectors.json`
 - 探测工具：`server/src/merchant/probe.ts`（`pnpm probe:merchant`）
+- 写接口录制：`server/src/merchant/probe-write.ts`（`pnpm probe:write`）+ `write-endpoints.json`（回放模板）
+- 写服务：`server/src/writes/`（操作定义、补丁计划、撤销审计、CSV 导出），见 `docs/write-mode.md`
 - 采集器注册表：`server/src/collectors/registry.ts`（M0 前全部 `implemented: false`，同步时明确报错）
 - 采集工具：`server/src/collectors/capture.ts`（等指定 URL 的 JSON 响应）、`schema.ts`（结构指纹）
 - 同步编排：`server/src/sync.ts`

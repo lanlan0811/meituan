@@ -6,6 +6,12 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const ROUTES = ['overview', 'stores', 'reviews', 'products']
+const ROUTE_TITLES = {
+  overview: '运营总览',
+  stores: '门店管理',
+  reviews: '评价管理',
+  products: '团购商品',
+}
 const OUT_DIR = path.join(process.cwd(), 'artifacts', 'desktop')
 const API = 'http://127.0.0.1:8787'
 
@@ -70,15 +76,29 @@ async function verify(win) {
   fs.mkdirSync(OUT_DIR, { recursive: true })
   for (const route of ROUTES) {
     await win.webContents.executeJavaScript(`location.hash = '#/${route}'`)
-    await wait(900)
-    const current = await win.webContents.executeJavaScript(
-      `location.hash + '|' + document.querySelector('.ms-title').textContent`,
-    )
+    // 页面有加载态（PageSkeleton 没有 .ms-title）；路由切换瞬间旧页标题还在，
+    // 所以必须等到标题等于该路由的标题，不能只要「有标题」就过
+    const expected = ROUTE_TITLES[route]
+    let state = { title: '', hash: '' }
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      state = await win.webContents.executeJavaScript(`(() => ({
+        hash: location.hash,
+        title: document.querySelector('.ms-title')?.textContent ?? '',
+      }))()`)
+      if (state.title === expected) break
+      await wait(150)
+    }
     const image = await win.webContents.capturePage()
     const file = path.join(OUT_DIR, `${route}.png`)
     fs.writeFileSync(file, image.toPNG())
     report.screenshots.push({ route, file, size: image.getSize() })
-    check(`${route} 路由渲染`, image.getSize().width > 1200 && current.startsWith(`#/${route}`), current)
+    const current = `${state.hash}|${state.title || '(no title)'}`
+    check(
+      `${route} 路由渲染`,
+      image.getSize().width > 1200 && state.hash.startsWith(`#/${route}`) && state.title === expected,
+      current,
+    )
   }
 
   check('渲染进程没有崩溃/加载失败', report.errors.length === 0, report.errors.join(' | '))
@@ -100,6 +120,12 @@ async function verify(win) {
 app.on('browser-window-created', (_event, win) => {
   win.webContents.on('render-process-gone', (_e, details) => report.errors.push('render-process-gone: ' + details.reason))
   win.webContents.on('did-fail-load', (_e, code, desc) => report.errors.push(`did-fail-load ${code} ${desc}`))
+  // 渲染进程报错时把原文打出来，否则只看到 "Script failed to execute"
+  win.webContents.on('console-message', (details) => {
+    if (details.level === 'error') {
+      console.log(`[renderer] ${details.message} (${details.sourceId}:${details.lineNumber})`)
+    }
+  })
   win.webContents.once('did-finish-load', () => {
     verify(win).catch((error) => {
       report.errors.push(String(error))

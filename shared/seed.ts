@@ -59,6 +59,9 @@ export const STORES: StoreRow[] = [
     ctr: 6.8,
     visits: 192,
     mom: 9.4,
+    redeemedCount: 180,
+    pendingCount: 22,
+    refundedCount: 3,
     authExpiresAt: '12/19',
     authExpiringSoon: false,
     accepting: true,
@@ -74,6 +77,9 @@ export const STORES: StoreRow[] = [
     ctr: 6.1,
     visits: 158,
     mom: 15.2,
+    redeemedCount: 148,
+    pendingCount: 18,
+    refundedCount: 2,
     authExpiresAt: '12/06',
     authExpiringSoon: true,
     accepting: true,
@@ -89,6 +95,9 @@ export const STORES: StoreRow[] = [
     ctr: 5.4,
     visits: 132,
     mom: 6.1,
+    redeemedCount: 124,
+    pendingCount: 15,
+    refundedCount: 2,
     authExpiresAt: '12/04',
     authExpiringSoon: true,
     accepting: true,
@@ -104,6 +113,9 @@ export const STORES: StoreRow[] = [
     ctr: 4.9,
     visits: 108,
     mom: -3.8,
+    redeemedCount: 100,
+    pendingCount: 12,
+    refundedCount: 1,
     authExpiresAt: '12/03',
     authExpiringSoon: true,
     accepting: true,
@@ -119,6 +131,9 @@ export const STORES: StoreRow[] = [
     ctr: 3.7,
     visits: 94,
     mom: 18.6,
+    redeemedCount: 90,
+    pendingCount: 10,
+    refundedCount: 1,
     authExpiresAt: '2027/01/12',
     authExpiringSoon: false,
     accepting: true,
@@ -219,6 +234,7 @@ export const REVIEWS_PENDING: ReviewItem[] = [
     id: 'r1',
     rating: 2,
     store: '南山旗舰店',
+    storeId: 'nanshan',
     project: '超声波洁牙 · 新客',
     time: '11-30 10:24',
     patient: '张**',
@@ -230,6 +246,7 @@ export const REVIEWS_PENDING: ReviewItem[] = [
     id: 'r2',
     rating: 3,
     store: '罗湖口岸店',
+    storeId: 'luohu',
     project: '3M 树脂补牙',
     time: '11-29 16:40',
     patient: '王**',
@@ -241,6 +258,7 @@ export const REVIEWS_PENDING: ReviewItem[] = [
     id: 'r3',
     rating: 1,
     store: '龙华壹城店',
+    storeId: 'longhua',
     project: '超声波洁牙',
     time: '11-28 09:15',
     patient: '陈**',
@@ -255,6 +273,7 @@ export const REVIEWS_REPLIED: ReviewItem[] = [
     id: 'r4',
     rating: 5,
     store: '福田中心店',
+    storeId: 'futian',
     project: '种植咨询',
     time: '11-29 18:02',
     body: '陈医生把种植方案讲得很清楚，片子也拍了，费用一项项说明，没有推销。',
@@ -267,6 +286,7 @@ export const REVIEWS_REPLIED: ReviewItem[] = [
     id: 'r5',
     rating: 5,
     store: '宝安壹方城店',
+    storeId: 'baoan',
     project: '儿童全口涂氟',
     time: '11-28 16:10',
     body: '带三岁小孩涂氟，医生很有耐心，全程哄着做完，还教了刷牙方法。',
@@ -292,6 +312,65 @@ export const REVIEW_REASONS = [
   { label: '价格沟通', value: 2 },
   { label: '环境', value: 1 },
 ]
+
+/**
+ * 按门店的评价汇总种子：各店星级分布相加必须等于 RATING_DIST（128 条），
+ * 已回复数相加为 RATING_SUMMARY.replied（119 条），差评归因相加为 REVIEW_REASONS。
+ * 仅 mock 数据源使用；真实通道由 reviews 采集器按门店排行/评价列表生成。
+ */
+export const STORE_RATING_DIST: Record<string, Array<{ star: number; count: number }>> = {
+  nanshan: [
+    { star: 5, count: 30 },
+    { star: 4, count: 3 },
+    { star: 3, count: 1 },
+    { star: 2, count: 1 },
+    { star: 1, count: 1 },
+  ],
+  futian: [
+    { star: 5, count: 25 },
+    { star: 4, count: 2 },
+    { star: 3, count: 1 },
+    { star: 2, count: 1 },
+    { star: 1, count: 0 },
+  ],
+  baoan: [
+    { star: 5, count: 20 },
+    { star: 4, count: 2 },
+    { star: 3, count: 1 },
+    { star: 2, count: 1 },
+    { star: 1, count: 1 },
+  ],
+  luohu: [
+    { star: 5, count: 18 },
+    { star: 4, count: 2 },
+    { star: 3, count: 1 },
+    { star: 2, count: 0 },
+    { star: 1, count: 1 },
+  ],
+  longhua: [
+    { star: 5, count: 14 },
+    { star: 4, count: 2 },
+    { star: 3, count: 0 },
+    { star: 2, count: 0 },
+    { star: 1, count: 0 },
+  ],
+}
+
+export const STORE_REVIEW_REPLIED: Record<string, number> = {
+  nanshan: 33,
+  futian: 27,
+  baoan: 23,
+  luohu: 20,
+  longhua: 16,
+}
+
+export const STORE_REVIEW_REASONS: Record<string, Array<{ label: string; value: number }>> = {
+  nanshan: [{ label: '等待时长', value: 2 }],
+  futian: [{ label: '等待时长', value: 1 }],
+  baoan: [{ label: '价格沟通', value: 1 }],
+  luohu: [{ label: '价格沟通', value: 1 }],
+  longhua: [{ label: '环境', value: 1 }],
+}
 
 export const REPLY_TEMPLATES: ReplyTemplate[] = [
   {

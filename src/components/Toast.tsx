@@ -1,4 +1,6 @@
-export function Toast({ message }: { message: string | null }) {
+import type { ToastAction } from '../store/ToastStore'
+
+export function Toast({ message, action }: { message: string | null; action?: ToastAction }) {
   if (!message) return null
   return (
     <div className="ts-i-toast-region" data-ts-position="bottom-right" role="status" aria-live="polite">
@@ -7,6 +9,15 @@ export function Toast({ message }: { message: string | null }) {
           <path d="M20 6L9 17l-5-5" />
         </svg>
         <span>{message}</span>
+        {action ? (
+          <button
+            type="button"
+            className="ts-i-toast-close ts-toast__action"
+            onClick={() => action.onClick()}
+          >
+            {action.label}
+          </button>
+        ) : null}
       </div>
     </div>
   )

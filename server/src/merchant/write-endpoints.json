@@ -1,0 +1,59 @@
+{
+  "review.reply": {
+    "enabled": true,
+    "method": "POST",
+    "path": "/review/app/reply/ajax/reviewreply?yodaReady=h5&csecplatform=4&csecversion=4.3.0",
+    "body": {
+      "clientType": 1,
+      "platform": 0,
+      "content": "{{text}}",
+      "replyId": 0,
+      "shopIdStr": "{{storeId}}",
+      "reviewId": "{{reviewId:number}}",
+      "userId": 0
+    },
+    "note": "2026-12-04 录制（东莞东城穗和中医门诊，shopId 500263599）：评价管理 → 回复 → 提交。query 里原请求带 mtgsig（页面 SDK 每次现签），模板里不写死；若被风控拦，见 docs/write-mode.md「mtgsig」一节。replyId/userId 首次回复为 0。"
+  },
+  "review.batch-reply": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "美团没有独立批量接口：把本项 path/body 配成与 review.reply 完全一致即可，系统会逐条提交、逐条审计、失败即停。先跑通 review.reply 再启用。"
+  },
+  "store.accepting": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "门店管理 → 接单开关。可用占位符：{{storeId}}（经营宝 dpShopId）、{{storeNo}}、{{accepting:bool}}"
+  },
+  "product.create": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "团购商品 → 新建套餐 → 保存。占位符：{{name}}、{{description}}、{{price:number}}、{{stock}}、{{storeIds}}"
+  },
+  "product.update": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "团购商品 → 编辑 → 保存。占位符：{{productId}}、{{name}}、{{description}}、{{price:number}}、{{stock}}"
+  },
+  "price.update": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "门店价格矩阵 → 单元格改价 → 保存。占位符：{{rowId}}、{{store}}、{{storeNo}}、{{price}}（未上架为空串）"
+  },
+  "price.align": {
+    "enabled": false,
+    "method": "POST",
+    "path": "",
+    "body": {},
+    "note": "价格矩阵 → 以基准店对齐。占位符：{{store}}（省略 = 全部门店）"
+  }
+}

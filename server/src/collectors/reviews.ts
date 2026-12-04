@@ -1,7 +1,8 @@
 import type { ReviewItem } from '../../../shared/domain'
 import { MerchantApi } from '../merchant/api'
 import type { Collector, CollectorContext, RawCapture } from './types'
-import type { ReviewsMetaSnapshot } from '../snapshots'
+import type { ReviewsMetaSnapshot, StoreReviewMeta } from '../snapshots'
+import { buildStoreReviewMeta, distFromRankRecords, type ShopRankRecord } from './review-meta'
 
 export interface MerchantShop {
   id: string
@@ -53,21 +54,6 @@ interface ReviewDetail {
 
 interface ReviewListResponse {
   data?: { totalSize?: number; reviewDetails?: ReviewDetail[] }
-}
-
-interface ShopRankRecord {
-  shopIdStr?: string
-  shopName?: string
-  score5?: number
-  score4?: number
-  score3?: number
-  score2?: number
-  score1?: number
-  score4Point5?: number
-  score3Point5?: number
-  score2Point5?: number
-  score1Point5?: number
-  score0Point5?: number
 }
 
 interface ShopRankResponse {
@@ -185,6 +171,8 @@ export const reviewsCollector: Collector = {
         id: String(info?.reviewId ?? `review-${index}`),
         rating: Math.round(star * 10) / 10,
         store: storeNames.get(shopId) ?? String(detail.shopInfo?.shopName ?? ''),
+        // 稳定关联：按店筛选优先用 id，名称只做旧数据兜底
+        storeId: storeNames.has(shopId) ? shopId : undefined,
         project: String(detail.reviewDetail?.orderInfo?.dealGroupName ?? detail.reviewDetail?.orderInfo?.dealName ?? ''),
         time: formatTime(info?.addTime),
         body: cleanContent(info?.content),
@@ -203,16 +191,17 @@ export const reviewsCollector: Collector = {
 
     const records = rank.msg?.records ?? []
     const mine = records.filter((record) => shopNamesMatch(record, shops))
-    const bucket = (key: keyof ShopRankRecord) =>
-      mine.reduce((sum, record) => sum + Number(record[key] ?? 0), 0)
+    const dist = distFromRankRecords(mine)
 
-    const dist = [
-      { star: 5, count: bucket('score5') + bucket('score4Point5') },
-      { star: 4, count: bucket('score4') + bucket('score3Point5') },
-      { star: 3, count: bucket('score3') + bucket('score2Point5') },
-      { star: 2, count: bucket('score2') + bucket('score1Point5') },
-      { star: 1, count: bucket('score1') + bucket('score0Point5') },
-    ]
+    // 按门店汇总：排行记录本来就是一店一条，不需要额外请求
+    const byStore: Record<string, StoreReviewMeta> = {}
+    for (const shop of shops) {
+      const shopRecords = records.filter((record) => shopNamesMatch(record, [shop]))
+      const shopItems = items.filter((item) =>
+        item.storeId ? item.storeId === shop.id : item.store === shop.name,
+      )
+      byStore[shop.id] = buildStoreReviewMeta(shopRecords, shopItems)
+    }
 
     const total = Number(overview.data?.totalReviewCount ?? items.length)
     const bad = Number(recent.data?.newBadReviewCount ?? 0)
@@ -232,6 +221,7 @@ export const reviewsCollector: Collector = {
       },
       dist,
       reasons: [],
+      byStore,
     }
 
     const warnings: string[] = []
