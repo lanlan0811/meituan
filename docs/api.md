@@ -204,6 +204,7 @@ curl -s -X POST -H "x-api-token: $TOKEN" -H 'Content-Type: application/json' -d 
 | POST | `/api/sync` | 触发一次同步，202 `{ runId, status:"running", modules }`；已登录才可用 |
 | GET | `/api/sync/:id` | 轮询同步结果：`running / done / failed` + 每个模块的 `rawCount / error / warnings` |
 | GET | `/api/events` | SSE：每 15s 推一次登录态（可用来做全局失效提醒） |
+| GET | `/api/diagnostics` | 诊断信息：数据目录/日志路径、会话、审计条数、已录制写接口、最近同步、进程信息（界面「诊断」入口用） |
 
 同步是「后台任务 + 轮询」：`POST /api/sync` 立即返回，`GET /api/sync/:id` 拿到每个模块的结果。
 失败模块会在 `modules[].error` 里说明原因，前端直接展示，不会静默。

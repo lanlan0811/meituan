@@ -17,6 +17,7 @@ export const keys = {
   writeCapabilities: ['write-capabilities'] as const,
   writes: (limit: number) => ['writes', limit] as const,
   settings: ['settings'] as const,
+  diagnostics: ['diagnostics'] as const,
 }
 
 export function useOverview(range: RangeKey, storeId?: string) {
@@ -77,4 +78,15 @@ export function useMutations(limit = 100) {
 /** 本地设置：营业设置 / 提醒 / 模板 / 草稿 */
 export function useSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: api.settings, staleTime: DATA_STALE })
+}
+
+/** 诊断信息（交付后排障用）：按需打开，不做轮询 */
+export function useDiagnostics(enabled = true) {
+  return useQuery({
+    queryKey: keys.diagnostics,
+    queryFn: api.diagnostics,
+    enabled,
+    staleTime: 0,
+    retry: false,
+  })
 }

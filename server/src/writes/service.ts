@@ -16,6 +16,7 @@ import type { SessionStore } from '../auth/session'
 import { ApiError } from '../api-error'
 import type { ServerConfig } from '../config'
 import type { Db, MutationRow } from '../db'
+import { logLine } from '../logs'
 import type { SettingsStore } from '../settings'
 import type { SnapshotKey, Snapshots } from '../snapshots'
 import { unrecordedReason, writeEndpoint } from './merchant'
@@ -109,12 +110,14 @@ export class WriteService {
       try {
         await def.submit?.(ctx, input)
       } catch (error) {
+        logLine('error', '真实写操作失败', { op: def.id, message: describeError(error) })
         this.record(def, plan, dataSource, 'failed', describeError(error))
         throw new ApiError('UPSTREAM_FAILED', `上游提交失败：${describeError(error)}`)
       }
       this.applyPatches(plan.patches)
       const row = this.record(def, plan, dataSource, 'applied')
       const record = this.toRecord(row, this.undoStates())
+      logLine('info', '真实写操作成功', { op: def.id, id: record.id, summary: plan.summary })
       this.afterSuccess(def, input)
       this.deps.onRealWrite?.(def.module)
       return { records: [record] }
@@ -123,6 +126,7 @@ export class WriteService {
     this.applyPatches(plan.patches)
     const row = this.record(def, plan, dataSource, 'applied')
     const record = this.toRecord(row, this.undoStates())
+    logLine('info', '模拟写操作', { op: def.id, id: record.id, summary: plan.summary })
     this.afterSuccess(def, input)
     return { records: [record] }
   }
@@ -210,6 +214,8 @@ export class WriteService {
       reversible: false,
       undoOf: id,
     })
+
+    logLine('info', '撤销操作', { id: undoId, undoOf: id, summary: row.summary })
 
     const states = this.undoStates()
     const original = this.deps.db.getMutation(id)

@@ -156,8 +156,11 @@ check('数据卡片带更新时间戳', (await count('.ms-stamp')) > 0)
 await page.screenshot({ path: `${OUT}/overview.png` })
 await clickByText('button', '导出报表')
 let downloaded = ''
+// 下载与 toast 同时观察：toast 只停 2.6s，等文件落盘后再读可能已经消失
+let exportToast = ''
 for (let i = 0; i < 40; i += 1) {
   await delay(200)
+  exportToast = (await toastText()) || exportToast
   const files = readdirSync(DOWNLOADS).filter((name) => name.endsWith('.csv'))
   if (files.length) {
     downloaded = files[0]
@@ -172,7 +175,7 @@ check(
   csvText.includes('门店') && csvText.includes('核销额(元)') && csvText.split(/\r\n/).length >= 6,
   downloaded || '没有生成文件',
 )
-check('导出成功后 toast 提示文件名', (await toastText()).includes('.csv'), await toastText())
+check('导出成功后 toast 提示文件名', exportToast.includes('.csv'), exportToast)
 
 // ---------- 店铺筛选 ----------
 check('侧栏有全局店铺筛选', (await page.$('#store-scope')) !== null)

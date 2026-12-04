@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, protocol, net, screen, shell, ipcMain } = require('electron')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -9,6 +9,54 @@ const isDev = process.argv.includes('--dev')
 const DEV_URL = 'http://localhost:5173'
 const RENDERER_DIR = path.join(__dirname, '..', 'dist')
 const APP_ORIGIN = 'app://local'
+
+/**
+ * 启动跟踪：`DESKTOP_TRACE=1` 时把启动关键节点写进 `%TEMP%\dental-ops-start.log`。
+ * 打包后如果窗口没出现，先看这个文件能定位到「进程没起来 / 单实例锁没拿到 / ready 前崩了」。
+ */
+const TRACE_FILE = path.join(process.env.TEMP ?? os.tmpdir(), 'dental-ops-start.log')
+function trace(message) {
+  if (process.env.DESKTOP_TRACE !== '1') return
+  try {
+    fs.appendFileSync(TRACE_FILE, `${new Date().toISOString()} ${message}\n`)
+  } catch {
+    // 跟踪失败不影响启动
+  }
+}
+trace(`boot argv=${JSON.stringify(process.argv)} isPackaged=${app.isPackaged} execPath=${process.execPath}`)
+
+/**
+ * 数据目录 / 日志目录：与 `server/src/config.ts` 的默认规则一致。
+ * 真实通道用 `%LOCALAPPDATA%\dental-ops`（后端也是这个目录），所以桌面端与后端天然对齐。
+ */
+const DATA_DIR =
+  process.env.DATA_DIR ||
+  path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'dental-ops')
+const LOG_DIR = path.join(DATA_DIR, 'logs')
+const DESKTOP_LOG = path.join(LOG_DIR, `desktop-${new Date().toISOString().slice(0, 10)}.log`)
+
+/**
+ * 主进程日志：后端自己的日志写 `server-*.log`，这里记启动/退出/后端 stdout 与 stderr。
+ * 交付后甲方报障，让 ta 打开日志目录把这两个文件发回来即可。
+ */
+function logMain(level, message, extra) {
+  let suffix = ''
+  if (extra !== undefined) {
+    try {
+      suffix = ` ${typeof extra === 'string' ? extra : JSON.stringify(extra)}`
+    } catch {
+      suffix = ` ${String(extra)}`
+    }
+  }
+  const line = `${new Date().toISOString()} ${level.toUpperCase()} ${message}${suffix}\n`
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true })
+    fs.appendFileSync(DESKTOP_LOG, line)
+  } catch {
+    // 日志写不进去不能影响启动
+  }
+  if (level === 'error') console.error('[dental-ops]', line.trimEnd())
+}
 
 /** 理想窗口尺寸（1440×900 是设计稿基准），最小尺寸是不能压过它太多的可用下限 */
 const PREFERRED_SIZE = { width: 1440, height: 900 }
@@ -93,6 +141,178 @@ async function readTokenFromHealth() {
 /** 挂 IPC：preload 里 `desktop.apiToken()` 用它取令牌（不经过 localStorage / URL） */
 function registerApiTokenBridge() {
   ipcMain.handle('api:token', () => readApiToken())
+}
+
+/* ---------------- 后端进程（打包后随桌面端启动） ---------------- */
+
+let backendProcess = null
+let backendRestarts = 0
+let backendStopping = false
+
+function backendEntry() {
+  return path.join(process.resourcesPath, 'server', 'dist', 'index.js')
+}
+
+/** 打包后自动拉起后端；开发态要显式 `DESKTOP_SPAWN_SERVER=1` 才拉（否则用 pnpm api 调试） */
+function shouldSpawnBackend() {
+  return app.isPackaged || process.env.DESKTOP_SPAWN_SERVER === '1'
+}
+
+function startBackend() {
+  if (!shouldSpawnBackend()) {
+    logMain('info', '开发模式不自动启动后端（请单独 pnpm api / pnpm api:real）')
+    return
+  }
+  const entry = backendEntry()
+  if (!fs.existsSync(entry)) {
+    logMain('error', '后端入口缺失', { entry })
+    return
+  }
+
+  const env = {
+    ...process.env,
+    // 用 Electron 自带的 Node 跑后端：客户端机器不需要另外装 Node
+    ELECTRON_RUN_AS_NODE: '1',
+    NODE_ENV: 'production',
+    PORT: process.env.PORT || '8787',
+    DATA_DIR,
+    DATA_SOURCE: process.env.DATA_SOURCE || 'merchant-web',
+    // 后端靠它判断主进程是否还在：主进程被强杀时后端自行退出，避免孤儿进程占端口
+    PARENT_PID: String(process.pid),
+    MERCHANT_SELECTORS_FILE: path.join(process.resourcesPath, 'server', 'dist', 'merchant', 'selectors.json'),
+    WRITE_ENDPOINTS_FILE: path.join(process.resourcesPath, 'server', 'dist', 'merchant', 'write-endpoints.json'),
+    // playwright-core 没打进 bundle（CJS + __dirname），按绝对路径加载
+    PLAYWRIGHT_CORE_PATH: path.join(process.resourcesPath, 'server', 'dist', 'playwright-core'),
+  }
+
+  logMain('info', '启动后端', { entry, dataSource: env.DATA_SOURCE, dataDir: DATA_DIR })
+  const child = spawn(process.execPath, [entry], {
+    cwd: path.dirname(entry),
+    env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  backendProcess = child
+
+  child.stdout.on('data', (chunk) => {
+    try {
+      fs.appendFileSync(DESKTOP_LOG, `[server] ${chunk}`)
+    } catch {
+      // 日志写失败忽略
+    }
+  })
+  child.stderr.on('data', (chunk) => {
+    try {
+      fs.appendFileSync(DESKTOP_LOG, `[server:err] ${chunk}`)
+    } catch {
+      // 日志写失败忽略
+    }
+  })
+  child.on('exit', (code, signal) => {
+    backendProcess = null
+    logMain(code === 0 ? 'info' : 'error', '后端退出', { code, signal })
+    // 崩溃自动重启（最多 3 次），避免用户看到「数据服务未启动」却无动作
+    if (!quitting && !backendStopping && backendRestarts < 3) {
+      backendRestarts += 1
+      logMain('warn', '重启后端', { attempt: backendRestarts })
+      setTimeout(() => startBackend(), 1_500 * backendRestarts)
+    }
+  })
+}
+
+function stopBackend() {
+  const child = backendProcess
+  if (!child) return
+  backendStopping = true
+  backendProcess = null
+  logMain('info', '关闭后端', { pid: child.pid })
+  try {
+    child.kill()
+  } catch {
+    // 已经退出
+  }
+  // Windows 下偶发子进程不退：兜底 taskkill（只针对这棵进程树）
+  setTimeout(() => {
+    try {
+      execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+    } catch {
+      // 已经没了
+    }
+  }, 2_000)
+}
+
+async function waitForBackend(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(1_500) })
+      if (response.ok) {
+        const body = await response.json().catch(() => ({}))
+        logMain('info', '后端就绪', { dataSource: body.dataSource })
+        return true
+      }
+    } catch {
+      // 还没起来，继续等
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+  logMain('warn', '等待后端超时', { timeoutMs })
+  return false
+}
+
+/* ---------------- 开机自启 ---------------- */
+
+function autoStartEnabled() {
+  try {
+    return Boolean(app.getLoginItemSettings().openAtLogin)
+  } catch {
+    return false
+  }
+}
+
+function setAutoStart(enabled) {
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+      args: app.isPackaged ? [] : [path.join(__dirname, '..')],
+    })
+    logMain('info', '开机自启', { enabled })
+  } catch (error) {
+    logMain('error', '设置开机自启失败', { message: String(error) })
+  }
+}
+
+/** 打包后首次启动默认开启开机自启；之后以托盘开关为准（用标记文件记住「初始化过哪条 exe」） */
+function ensureAutoStartDefault() {
+  if (!app.isPackaged) return
+  const marker = path.join(DATA_DIR, '.autostart-path')
+  let previous = ''
+  try {
+    previous = fs.readFileSync(marker, 'utf8').trim()
+  } catch {
+    // 第一次运行
+  }
+  // 同一条 exe 只初始化一次：用户后来在托盘里关掉，就尊重他的选择；
+  // 换了安装路径（比如先跑 win-unpacked 再装到 Program Files）则重新指过去。
+  if (previous === process.execPath) return
+  setAutoStart(true)
+  try {
+    fs.writeFileSync(marker, process.execPath)
+  } catch {
+    // 写不了就下次再试
+  }
+}
+
+/** 渲染层「诊断」入口用：打开日志/数据目录、读写开机自启 */
+function registerDiagnosticsBridge() {
+  ipcMain.handle('app:paths', () => ({ dataDir: DATA_DIR, logDir: LOG_DIR }))
+  ipcMain.handle('app:open-logs', () => shell.openPath(LOG_DIR))
+  ipcMain.handle('app:open-data', () => shell.openPath(DATA_DIR))
+  ipcMain.handle('app:autostart', (_event, enabled) => {
+    if (typeof enabled === 'boolean') setAutoStart(enabled)
+    return autoStartEnabled()
+  })
 }
 
 // 渲染层用自定义协议 app://local/... 加载，而不是 file://：
@@ -224,29 +444,48 @@ function watchTrayTheme() {
   return () => clearInterval(timer)
 }
 
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: '打开主界面',
+      click: () => {
+        if (!mainWindow) return
+        mainWindow.show()
+        mainWindow.focus()
+      },
+    },
+    {
+      label: '诊断',
+      submenu: [
+        { label: '打开日志目录', click: () => void shell.openPath(LOG_DIR) },
+        { label: '打开数据目录', click: () => void shell.openPath(DATA_DIR) },
+        { type: 'separator' },
+        {
+          label: '开机自启',
+          type: 'checkbox',
+          checked: autoStartEnabled(),
+          click: (item) => {
+            setAutoStart(item.checked)
+            tray?.setContextMenu(buildTrayMenu())
+          },
+        },
+      ],
+    },
+    { type: 'separator' },
+    {
+      label: '退出（会断开会话保活）',
+      click: () => {
+        quitting = true
+        app.quit()
+      },
+    },
+  ])
+}
+
 function createTray() {
   tray = new Tray(trayImage())
   tray.setToolTip('管理系统')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: '打开主界面',
-        click: () => {
-          if (!mainWindow) return
-          mainWindow.show()
-          mainWindow.focus()
-        },
-      },
-      { type: 'separator' },
-      {
-        label: '退出（会断开会话保活）',
-        click: () => {
-          quitting = true
-          app.quit()
-        },
-      },
-    ]),
-  )
+  tray.setContextMenu(buildTrayMenu())
   tray.on('double-click', () => {
     if (!mainWindow) return
     mainWindow.show()
@@ -258,7 +497,10 @@ function createTray() {
 }
 
 // Windows 10+ 单实例运行
-if (!app.requestSingleInstanceLock()) {
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+trace(`singleInstanceLock=${gotSingleInstanceLock}`)
+if (!gotSingleInstanceLock) {
+  trace('exit: 未拿到单实例锁')
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -267,16 +509,33 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus()
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    trace('whenReady')
     app.setAppUserModelId('com.dental.ops')
+    logMain('info', '桌面端启动', {
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      electron: process.versions.electron,
+    })
     registerAppProtocol()
     registerApiTokenBridge()
+    registerDiagnosticsBridge()
+    startBackend()
     createWindow()
+    // 后端通常 2–8s 起来（真实通道要校验登录态）：就绪后通知渲染层自动重连，不用用户点重试
+    if (shouldSpawnBackend()) {
+      void waitForBackend().then((ready) => {
+        if (ready && mainWindow) mainWindow.webContents.send('app:api-ready')
+      })
+    }
     createTray()
+    ensureAutoStartDefault()
+    trace('启动完成')
   })
 
   app.on('before-quit', () => {
     quitting = true
+    stopBackend()
   })
 
   app.on('window-all-closed', () => {

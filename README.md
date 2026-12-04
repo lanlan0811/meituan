@@ -45,9 +45,44 @@ pnpm dev              # 只起前端
 
 # 桌面端（先构建，再打开窗口；窗口连 127.0.0.1:8787，需后端已启动）
 pnpm desktop
+
+# 打包 Windows 安装包（不签名）
+pnpm dist:win         # → release/管理系统-Setup-<version>.exe
+pnpm pack:win         # 只出免安装目录 release/win-unpacked/（调试用）
 ```
 
 打开后是项目自己的登录页，支持扫码 / 账号密码两种方式。**mock 数据源下点「模拟扫码成功（演示数据源）」即可进入**；切到真实数据源后，扫码或密码会驱动后台的真实 Chromium 去经营宝登录，成功后落在运营总览。
+
+## 打包与交付（Windows）
+
+```bash
+pnpm dist:win
+```
+
+产出：
+
+| 文件 | 说明 |
+| --- | --- |
+| `release/管理系统-Setup-<version>.exe` | NSIS 安装包（约 125MB），可选安装目录、创建桌面/开始菜单快捷方式 |
+| `release/win-unpacked/管理系统.exe` | 免安装版，调试/快速验证用（`pnpm pack:win`） |
+
+安装包**没有代码签名**：Windows SmartScreen 会提示「未知发布者」，交付时让甲方点「更多信息 → 仍要运行」即可。
+
+打包时做了这些事（对应 [`scripts/build-server.mjs`](scripts/build-server.mjs) 与 [`electron/main.cjs`](electron/main.cjs)）：
+
+1. **后端随包携带**：`server/` 用 esbuild 打成单文件 `server/dist/index.js`（`playwright-core` 因 CJS/`__dirname` 问题单独放在 `server/dist/playwright-core`），作为 `extraResources` 进安装包。客户端机器**不需要装 Node**。
+2. **桌面端自动拉起后端**：主进程用 Electron 自带的 Node（`ELECTRON_RUN_AS_NODE=1`）spawn 后端，等 `/api/health` 就绪后通知界面自动重连；后端异常退出会自动重启（最多 3 次），退出应用时一并结束。
+3. **开机自启**：打包后首次启动默认写入注册表自启项（`HKCU\...\Run`），之后可在托盘菜单或界面「诊断」里开关。
+4. **日志**：`%LOCALAPPDATA%\dental-ops\logs\`
+   - `server-YYYY-MM-DD.log`：后端启动、同步结果、写操作、接口 5xx；
+   - `desktop-YYYY-MM-DD.log`：桌面端启动、后端 stdout/stderr、退出与自启设置。
+5. **诊断入口**：界面侧栏「诊断」按钮 / 托盘菜单「诊断」——展示数据目录、日志路径、会话状态、审计条数、已录制写接口，可一键复制或直接打开日志目录。
+
+常用环境变量（安装版同样生效，可在启动前设置）：`DATA_SOURCE`（默认 `merchant-web`）、`DATA_DIR`、`PORT`（默认 `8787`）。
+
+卸载：控制面板「应用」里卸载（或安装目录下的 `Uninstall 管理系统.exe`）。卸载会删除程序目录与快捷方式，并清掉开机自启项（[`build/installer.nsh`](build/installer.nsh)）；**数据目录保留**，需要彻底清理时手动删 `%LOCALAPPDATA%\dental-ops`。
+
+`release/` 是打包产物，已在 `.gitignore` 里，不会进仓库。
 
 ## 数据源：mock 与真实通道
 
@@ -128,12 +163,13 @@ pnpm desktop
 │  ├─ merchant/                 浏览器管理、选择器、probe / 写接口录制
 │  ├─ db.ts / snapshots.ts      SQLite 与模块快照
 │  ├─ sync.ts / runtime.ts      同步编排、保活与定时任务
-│  └─ security.ts               本地 API 三道闸门
+│  ├─ security.ts               本地 API 三道闸门
+│  └─ logs.ts                   文件日志（dataDir/logs，按天切分）
 ├─ shared/
 │  ├─ domain.ts                 前后端共用类型与 API 契约
 │  └─ seed.ts                   模拟数据唯一来源（五家虚构门店）
-├─ electron/                    桌面端主进程与 preload
-├─ scripts/                     开发、验收、图标生成
+├─ electron/                    桌面端主进程与 preload（spawn 后端 / 托盘 / 自启 / 诊断 IPC）
+├─ scripts/                     开发、验收、图标生成、后端打包（build-server.mjs）
 ├─ docs/                        API / 写模式 / 登录 / 经营宝接入文档
 └─ build/                       生成的应用与托盘图标
 ```
@@ -191,6 +227,10 @@ pnpm analyze:probe    # 读最近的 probe 结果，生成 docs/probe/analysis-*
 - **`electron` 二进制没下载**（`node_modules/electron/dist` 不存在）：
   `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
 - **`pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`**：本仓库已在 `pnpm-workspace.yaml` 放行 `esbuild`；若仍报错，执行 `pnpm approve-builds --all`。
+- **`pnpm dist:win` 卡在下载**：electron-builder 会从 GitHub 拉 electron 与 NSIS 工具链，国内网络可先设
+  `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、
+  `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`、
+  `CSC_IDENTITY_AUTO_DISCOVERY=false`（不签名）。
 - **Electron 窗口白屏**：确认 `pnpm build` 已跑过（桌面端加载 `dist`）。
 - **页面提示「数据服务未启动」**：先 `pnpm api`；默认端口 8787，可用 `PORT` 覆盖，前端用 `VITE_API_BASE_URL` 覆盖。
 - **某些 AI / CI 环境里 Electron 变成普通 Node**：环境变量里若有 `ELECTRON_RUN_AS_NODE=1` 先清掉（`pnpm verify:desktop` 会自动清）。
@@ -201,7 +241,7 @@ pnpm analyze:probe    # 读最近的 probe 结果，生成 docs/probe/analysis-*
 
 - **M0**：用真实账号登录一次经营宝，抓出登录页选择器与各模块的接口结构（[`docs/merchant-map.md`](docs/merchant-map.md)），随后补齐 `server/src/collectors/`。
 - **真实写接口录制**：7 个上游操作里已录制 1 个（`review.reply`），其余 6 个仍 `enabled:false`；需逐个录制后启用。真实通道的价格矩阵还要等价格采集器。
-- 安装包打包（electron-builder / NSIS）与开机自启一键安装；当前 `electron/main.cjs` 已有关窗进托盘与单实例，但还没有安装程序。
+- 代码签名（当前安装包未签名，SmartScreen 会提示「未知发布者」）；自动更新（electron-updater）也未接。
 - 多账号矩阵、后端上服务器与多用户鉴权；当前三道闸门只面向本机单用户。
 
 ## 文档索引

@@ -1,7 +1,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { chromium, type BrowserContext, type Page } from 'playwright-core'
+import { createRequire } from 'node:module'
+import type { BrowserContext, Page } from 'playwright-core'
 import { ApiError } from '../api-error'
+
+/**
+ * playwright-core 走「运行时 require」，不静态 import。
+ *
+ * 原因：它内部是 CJS，打包成单文件 ESM 时 `__dirname` 会丢（报
+ * "__dirname is not defined in ES module scope"）。所以打包时把它 external 出去，
+ * 随包放到 `<resources>/server/dist/playwright-core`，由桌面端用
+ * PLAYWRIGHT_CORE_PATH 指定绝对路径；开发态不设变量，按普通 node_modules 解析。
+ */
+const nodeRequire = createRequire(import.meta.url)
+
+type PlaywrightModule = typeof import('playwright-core')
+
+function loadPlaywright(): PlaywrightModule {
+  const override = process.env.PLAYWRIGHT_CORE_PATH?.trim()
+  if (override) return nodeRequire(override) as PlaywrightModule
+  return nodeRequire('playwright-core') as PlaywrightModule
+}
+
+const { chromium } = loadPlaywright()
 
 export interface BrowserOptions {
   userDataDir: string

@@ -36,27 +36,42 @@ export interface WriteEndpoint {
   note?: string
 }
 
-const ENDPOINTS_FILE = new URL('../merchant/write-endpoints.json', import.meta.url)
+/**
+ * 端点配置的位置，按顺序找：
+ * 1. `WRITE_ENDPOINTS_FILE` 环境变量（打包后的桌面端会显式指到 resources 里）；
+ * 2. 开发态：`server/src/writes` 上一级 → `server/src/merchant/write-endpoints.json`；
+ * 3. 打包态：esbuild 把入口打到 `server/dist/index.js`，配置被复制到 `server/dist/merchant/`。
+ */
+const ENDPOINT_CANDIDATES: Array<string | URL> = [
+  new URL('../merchant/write-endpoints.json', import.meta.url),
+  new URL('./merchant/write-endpoints.json', import.meta.url),
+]
 
 let cache: { key: string; mtimeMs: number; data: Record<string, WriteEndpoint> } | null = null
 
-function endpointsLocation(): string | URL {
+function endpointsCandidates(): Array<string | URL> {
   const override = process.env.WRITE_ENDPOINTS_FILE?.trim()
-  return override ? override : ENDPOINTS_FILE
+  return override ? [override] : ENDPOINT_CANDIDATES
+}
+
+function keyOf(location: string | URL): string {
+  return typeof location === 'string' ? location : location.pathname
 }
 
 export function loadWriteEndpoints(): Record<string, WriteEndpoint> {
-  const location = endpointsLocation()
-  const key = typeof location === 'string' ? location : location.pathname
-  try {
-    const stat = fs.statSync(location)
-    if (cache && cache.key === key && cache.mtimeMs === stat.mtimeMs) return cache.data
-    const data = JSON.parse(fs.readFileSync(location, 'utf8')) as Record<string, WriteEndpoint>
-    cache = { key, mtimeMs: stat.mtimeMs, data }
-    return data
-  } catch {
-    return {}
+  for (const location of endpointsCandidates()) {
+    const key = keyOf(location)
+    try {
+      const stat = fs.statSync(location)
+      if (cache && cache.key === key && cache.mtimeMs === stat.mtimeMs) return cache.data
+      const data = JSON.parse(fs.readFileSync(location, 'utf8')) as Record<string, WriteEndpoint>
+      cache = { key, mtimeMs: stat.mtimeMs, data }
+      return data
+    } catch {
+      // 不在这个位置，继续下一个候选
+    }
   }
+  return {}
 }
 
 /** 已录制且启用的端点；没有就返回 undefined（调用方应拒绝提交） */

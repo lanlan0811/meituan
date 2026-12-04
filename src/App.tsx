@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { DiagnosticsDialog } from './components/DiagnosticsDialog'
 import { Toast } from './components/Toast'
 import { SourceBadge } from './components/SourceBadge'
 import { StoreScopeSelect } from './components/StoreScopeSelect'
@@ -98,6 +99,12 @@ function Root() {
   const queryClient = useQueryClient()
   const [showLogin, setShowLogin] = useState(false)
 
+  // 打包后首次启动：窗口比后端先就绪，主进程在后端起来时会推 app:api-ready，自动重连一次
+  useEffect(() => {
+    if (!offline) return
+    return window.desktop?.onApiReady?.(() => refresh())
+  }, [offline, refresh])
+
   if (loading) return <BootScreen title="正在连接数据服务…" />
   if (offline) return <ServiceDown message={offline.message} onRetry={refresh} />
 
@@ -143,6 +150,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
 
   const counts: Record<string, number> = {
     stores: scope.store ? 1 : scope.stores.length,
@@ -272,6 +280,13 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
               <button
                 type="button"
                 className="ts-btn ts-btn--sm ts-btn--ghost"
+                onClick={() => setDiagnosticsOpen(true)}
+              >
+                诊断
+              </button>
+              <button
+                type="button"
+                className="ts-btn ts-btn--sm ts-btn--ghost"
                 onClick={() => {
                   if (loggingOut) return
                   setLoggingOut(true)
@@ -324,6 +339,7 @@ function Shell({ expired, onReauth, sourceLabel }: ShellProps) {
         </main>
 
         <Toast message={toast} action={action} />
+        <DiagnosticsDialog open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
       </div>
     </>
   )

@@ -4,5 +4,7 @@ packages:
 # 允许跑安装脚本的依赖（pnpm 10+ 默认禁止，esbuild 需要解压平台二进制）。
 # electron 的先不在这里放行：它要从 GitHub 下约 100MB 的二进制，失败会卡住安装；
 # 需要时按 README 用 ELECTRON_MIRROR 手动跑一次 node_modules/electron/install.js。
+# electron-winstaller 只服务 Squirrel 打包，本项目用 NSIS，不需要它的构建脚本。
 allowBuilds:
+  electron-winstaller: false
   esbuild: true

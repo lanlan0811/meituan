@@ -37,8 +37,22 @@ interface Selectors {
 const QR_TTL_MS = 180_000
 
 function loadSelectors(): Selectors {
-  const file = path.join(import.meta.dirname, '..', 'merchant', 'selectors.json')
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as Selectors
+  // 开发态在 server/src/merchant/，esbuild 打包后被复制到 server/dist/merchant/；
+  // 桌面端打包还会用 MERCHANT_SELECTORS_FILE 指到 resources 里的绝对路径。
+  const candidates = [
+    process.env.MERCHANT_SELECTORS_FILE?.trim(),
+    path.join(import.meta.dirname, '..', 'merchant', 'selectors.json'),
+    path.join(import.meta.dirname, 'merchant', 'selectors.json'),
+  ].filter((item): item is string => Boolean(item))
+
+  for (const file of candidates) {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) as Selectors
+    } catch {
+      // 下一个候选
+    }
+  }
+  throw new Error('找不到 selectors.json：可用 MERCHANT_SELECTORS_FILE 指定绝对路径')
 }
 
 interface QrState {

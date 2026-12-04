@@ -18,6 +18,7 @@ import { seedMockSnapshots } from './seed'
 import type { SettingsStore } from './settings'
 import type { Snapshots } from './snapshots'
 import type { SyncModule, SyncService } from './sync'
+import { currentLogFile, logDirOf } from './logs'
 import { summarizeSyncWarnings } from './sync-summary'
 import { RANGE_LABELS, buildStoreKpis, placeholderKpis, summarizeReviewItems } from './store-scope'
 import type { WriteService } from './writes/service'
@@ -178,6 +179,53 @@ export function registerRoutes(app: FastifyInstance, deps: ApiDeps): void {
       lastSyncRun,
       storeCount: stores?.value.length ?? info.account?.storeCount ?? 0,
       warnings,
+      generatedAt: new Date().toISOString(),
+    }
+  })
+
+  /**
+   * 诊断信息：交付后甲方报障时，一键拷走的自检数据。
+   * 只读、不含 before/after 原文；路径类信息只在本机可见（接口本身要令牌 + 登录态）。
+   */
+  app.get('/api/diagnostics', async () => {
+    requireAuth()
+    const info = session.info()
+    const latestRun = deps.db.latestSyncRun()
+    const caps = writes.capabilities()
+    return {
+      version: config.adapterVersion,
+      dataSource: config.dataSource,
+      dataDir: config.dataDir,
+      dbPath: deps.db.file,
+      logDir: logDirOf(config.dataDir),
+      logFile: currentLogFile(),
+      process: {
+        pid: process.pid,
+        node: process.version,
+        platform: `${process.platform}-${process.arch}`,
+        uptimeSec: Math.round(process.uptime()),
+      },
+      session: {
+        status: info.status,
+        loggedIn: info.loggedIn,
+        account: info.account?.name ?? null,
+      },
+      storeCount: snapshots.get('stores')?.value.length ?? 0,
+      snapshotKeys: Object.keys(snapshots.timestamps()),
+      mutations: {
+        total: deps.db.countMutations(),
+        applied: deps.db.countMutations('applied'),
+        undone: deps.db.countMutations('undone'),
+        failed: deps.db.countMutations('failed'),
+      },
+      capabilities: {
+        recordedUpstream: caps.recordedUpstream,
+        totalUpstream: caps.totalUpstream,
+        enabled: caps.items.filter((item) => item.enabled).map((item) => item.id),
+      },
+      lastSyncRun: latestRun
+        ? { id: latestRun.id, status: latestRun.status, finishedAt: latestRun.finishedAt ?? null }
+        : null,
       generatedAt: new Date().toISOString(),
     }
   })

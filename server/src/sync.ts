@@ -8,6 +8,7 @@ import type { AuthProvider } from './auth/provider'
 import type { SessionStore } from './auth/session'
 import type { Snapshots } from './snapshots'
 import { seedMockSnapshots } from './seed'
+import { logLine } from './logs'
 import { getCollector } from './collectors/registry'
 import type { Collector, CollectorContext, CollectorOutput } from './collectors/types'
 
@@ -62,6 +63,11 @@ export class SyncService {
         modules: JSON.stringify(results),
         error: results.filter((item) => item.error).map((item) => item.error).join('; ') || undefined,
       })
+      logLine(failed ? 'warn' : 'info', '同步结束', {
+        runId: id,
+        modules: results.map((item) => `${item.module}:${item.status}`),
+        errors: results.map((item) => item.error).filter(Boolean),
+      })
       return {
         runId: id,
         status: failed ? 'failed' : 'done',
@@ -104,6 +110,11 @@ export class SyncService {
           status: failed ? 'failed' : 'done',
           finishedAt: nowIso(),
           modules: JSON.stringify(results),
+        })
+        logLine(failed ? 'warn' : 'info', '后台同步结束', {
+          runId: id,
+          modules: results.map((item) => `${item.module}:${item.status}`),
+          errors: results.map((item) => item.error).filter(Boolean),
         })
       })
       .catch((error: unknown) => {

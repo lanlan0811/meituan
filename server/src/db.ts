@@ -4,8 +4,9 @@ import { createRequire } from 'node:module'
 import type { DatabaseSync as SqliteDatabase } from 'node:sqlite'
 
 // 用 require 拿内置 sqlite：Vite/Vitest 会把静态 `import 'node:sqlite'` 当成外部依赖解析失败
-const require = createRequire(import.meta.url)
-const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
+// （名字不能叫 require：打包后的 bundle 会在顶层注入一份全局 require）
+const sqliteRequire = createRequire(import.meta.url)
+const { DatabaseSync } = sqliteRequire('node:sqlite') as typeof import('node:sqlite')
 
 /**
  * 轻量存储：v1 用「模块快照」而不是把每个业务实体拆表。
@@ -145,6 +146,13 @@ export class Db {
 
   clearMutations(): void {
     this.sqlite.exec('DELETE FROM mutation')
+  }
+
+  countMutations(status?: string): number {
+    const row = status
+      ? (this.sqlite.prepare('SELECT COUNT(*) AS n FROM mutation WHERE status = ?').get(status) as { n: number })
+      : (this.sqlite.prepare('SELECT COUNT(*) AS n FROM mutation').get() as { n: number })
+    return row.n
   }
 
   getRaw<T>(key: string): { value: T; updatedAt: string } | null {

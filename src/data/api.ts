@@ -1,3 +1,20 @@
+/** `GET /api/diagnostics`：交付后报障时一键拷走的自检信息（不含业务数据原文） */
+export interface DiagnosticsInfo {
+  version: string
+  dataSource: string
+  dataDir: string
+  dbPath: string
+  logDir: string
+  logFile: string | null
+  process: { pid: number; node: string; platform: string; uptimeSec: number }
+  session: { status: string; loggedIn: boolean; account: string | null }
+  storeCount: number
+  snapshotKeys: string[]
+  mutations: { total: number; applied: number; undone: number; failed: number }
+  capabilities: { recordedUpstream: number; totalUpstream: number; enabled: string[] }
+  lastSyncRun: { id: string; status: string; finishedAt: string | null } | null
+  generatedAt: string
+}
 /**
  * 后端接口封装。字段类型全部来自 `shared/domain.ts`，与 server 共用。
  */
@@ -37,6 +54,7 @@ export interface StoreSettingsPatch {
 export const api = {
   health: () => request<{ ok: boolean; version: string; dataSource: string }>('/api/health'),
   meta: () => request<MetaInfo>('/api/meta'),
+  diagnostics: () => request<DiagnosticsInfo>('/api/diagnostics'),
   session: () => request<SessionInfo>('/api/auth/session'),
 
   startQr: () => request<QrChallenge>('/api/auth/qr', { method: 'POST', body: {}, timeoutMs: 60_000 }),
